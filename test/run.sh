@@ -2994,7 +2994,7 @@ t_proc_scan_reads_each_stat_file_as_one_record() {
     trap 'kill -KILL %1 2>/dev/null; wait %1 2>/dev/null; exit 1' TERM
     [ "$stop" = 0 ] || { kill -KILL %1 2>/dev/null; wait %1 2>/dev/null; exit 1; }
     wait ) & local holder=$!
-  local i=0; until [ -s "$T/nlpid" ] || [ "$i" -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
+  wait_for "$T/nlpid" 50
   local nlpid; nlpid="$(cat "$T/nlpid" 2>/dev/null)"
   # nl_end — TERM the holder through its job, so a holder already reaped is sent nothing (as
   # _shmutant_ps_end does with KILL), then reap it.
