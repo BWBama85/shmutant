@@ -74,8 +74,15 @@ jobs:
           SHMUTANT_SELECT=t_counts_reading_fails_closed bash "$d/test/run.sh"; echo "unit rc=$?"
           cat "$tf"
       - name: the two units as this branch has them, with this image's bash
+        run: |
+          set +e
+          bash --version | head -1
+          for u in t_proc_scan_reads_each_stat_file_as_one_record t_counts_reading_fails_closed; do
+            SHMUTANT_SELECT="$u" bash test/run.sh; echo "$u rc=$?"
+          done
+      - name: the rows those units witness
         if: matrix.os == 'ubuntu-26.04'
         run: |
-          for u in t_proc_scan_reads_each_stat_file_as_one_record t_counts_reading_fails_closed; do
-            SHMUTANT_SELECT="$u" bash test/run.sh || true
-          done
+          set +e
+          SHMUTANT_ONLY=$'a NUL byte in the count lines is let through\na NUL count that failed partway reads as none' \
+            perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV or die "exec: $!\n"' bash shmutant.sh run test/mutants.sh --workdir "$RUNNER_TEMP/mutants"; echo "rc=$?"
