@@ -1,264 +1,52 @@
 name: ci
 
+# TEMPORARY (#97): a diagnostic of the two units that fail on ubuntu-26.04. Reverted before review.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
-# A newer push to a pull request cancels that pull request's run in progress. Every other run has a
-# group of its own (its run id) and is never cancelled or queued behind another: the release driver
-# refuses a commit on main that has a cancelled run.
-concurrency:
-  group: ${{ github.event.pull_request.number && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
-env:
-  CI_BASH: "5.3"
-  BASH_SHA256: 0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba
-  BATS_VERSION: "1.14.0"
-  BATS_COMMIT: eb7f42f8d608ac693d7a4b67474f6714ea68cfc5
-  SHELLSPEC_VERSION: "0.28.1"
-  SHELLSPEC_SHA256: 350d3de04ba61505c54eda31a3c2ee912700f1758b1a80a284bc08fd8b6c5992
-
-# Every Linux job names its image: ubuntu-latest hands some runs ubuntu-26.04, where two units of the
-# suite fail (#97).
 jobs:
-  shellcheck:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: install shellcheck 0.11.0
-        run: |
-          curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz | tar -xJ
-          echo "$PWD/shellcheck-v0.11.0" >> "$GITHUB_PATH"
-      - run: shellcheck --version
-      - run: shellcheck --severity=warning -e SC1091 shmutant.sh test/run.sh test/mutants.sh test/adapters/check.sh test/adapters/bats/test/mutants.sh test/adapters/bats/lib/parse.sh test/adapters/shellspec/spec/mutants.sh test/adapters/shellspec/lib/parse.sh scripts/release.sh scripts/bump.sh test/release.sh
-
-  checksum:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: CHECKSUMS matches shmutant.sh
-        run: sha256sum -c CHECKSUMS
-
-  release:
+  diag:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        os: [ubuntu-24.04, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: /bin/bash --version
-      # /bin first: on macOS the driver then runs under the system bash 3.2 an operator may have.
-      - name: the release driver, against a local origin with gh stubbed
-        run: PATH="/bin:$PATH" bash test/release.sh
-
-  linux-suite:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: cache bash ${{ env.CI_BASH }}
-        id: cache-bash
-        uses: actions/cache@v6.1.0
-        with:
-          path: ~/bash-${{ env.CI_BASH }}
-          key: bash-${{ env.CI_BASH }}-${{ env.BASH_SHA256 }}-${{ runner.os }}-${{ runner.arch }}
-      - name: build bash ${{ env.CI_BASH }}
-        if: steps.cache-bash.outputs.cache-hit != 'true'
+      - name: image and tools
         run: |
-          curl -fsSL -o bash.tar.gz "https://ftp.gnu.org/gnu/bash/bash-${CI_BASH}.tar.gz"
-          echo "${BASH_SHA256}  bash.tar.gz" | sha256sum -c -
-          tar -xzf bash.tar.gz
-          cd "bash-${CI_BASH}"
-          ./configure --prefix="$HOME/bash-${CI_BASH}" > /dev/null
-          make -j"$(nproc)" > /dev/null
-          make install > /dev/null
-      - name: put bash ${{ env.CI_BASH }} first on PATH
-        run: echo "$HOME/bash-${CI_BASH}/bin" >> "$GITHUB_PATH"
-      - run: bash --version
-      - name: the floor guard re-executes from an old bash
-        run: /bin/bash shmutant.sh version
-      # Under a TMPDIR whose name holds an apostrophe: a unit that pastes its directory into the
-      # code it generates breaks on it (#25). The macos-suite job keeps an ordinary one.
-      - name: suite, under a TMPDIR with an apostrophe in its name
+          cat /etc/os-release | head -3; uname -r; bash --version | head -1
+          ls -l "$(command -v sleep)" "$(command -v tr)" "$(command -v wc)"
+          tr --version | head -1 || true
+      - name: the step's own descriptors (fd 2 flags matter)
         run: |
-          d="$RUNNER_TEMP/it's tmp"
-          mkdir -p "$d"
-          TMPDIR="$d" bash test/run.sh
-
-  linux-mutants:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: cache bash ${{ env.CI_BASH }}
-        id: cache-bash
-        uses: actions/cache@v6.1.0
-        with:
-          path: ~/bash-${{ env.CI_BASH }}
-          key: bash-${{ env.CI_BASH }}-${{ env.BASH_SHA256 }}-${{ runner.os }}-${{ runner.arch }}
-      - name: build bash ${{ env.CI_BASH }}
-        if: steps.cache-bash.outputs.cache-hit != 'true'
+          ls -l /proc/$$/fd
+          for f in 0 1 2; do echo "fd $f -> $(readlink /proc/$$/fd/$f)"; grep flags /proc/$$/fdinfo/$f; done
+      - name: a closed number given to the NUL check, called plain and with 2>/dev/null
         run: |
-          curl -fsSL -o bash.tar.gz "https://ftp.gnu.org/gnu/bash/bash-${CI_BASH}.tar.gz"
-          echo "${BASH_SHA256}  bash.tar.gz" | sha256sum -c -
-          tar -xzf bash.tar.gz
-          cd "bash-${CI_BASH}"
-          ./configure --prefix="$HOME/bash-${CI_BASH}" > /dev/null
-          make -j"$(nproc)" > /dev/null
-          make install > /dev/null
-      - name: put bash ${{ env.CI_BASH }} first on PATH
-        run: echo "$HOME/bash-${CI_BASH}/bin" >> "$GITHUB_PATH"
-      - run: bash --version
-      # With SIGPIPE at its default, as under a terminal, cron or systemd: the runner hands every step
-      # one already ignored, which bash cannot restore, and under it a row on the freezing shell's own
-      # `trap '' PIPE` cannot be witnessed.
-      # SHMUTANT_DIAG_DIR: the process-table snapshots the harness and the suite take on a run whose
-      # group could not be verified and on a hang-up (#75), kept with the artifact below.
-      - name: self-mutation
+          f() { echo "--- c=$1"; nul="$(set -o pipefail; command -p tr -cd '\000' <&"$1" 2>/dev/null | command -p wc -c 2>/dev/null)"; echo "rc=$? nul=[$nul]"; }
+          g() { ls -l /proc/$BASHPID/fd | grep -E " $1 -> " || echo "fd $1 not open in the shell"; grep flags /proc/$BASHPID/fdinfo/"$1" 2>/dev/null || true; }
+          printf 'x\n' > "$RUNNER_TEMP/fdp"
+          exec {r}<"$RUNNER_TEMP/fdp"; exec {c}<"$RUNNER_TEMP/fdp"; exec {c}<&-
+          echo "== plain"; f "$c"
+          echo "== with 2>/dev/null"; f "$c" 2>/dev/null
+          echo "== which file is fd $c inside a call with 2>/dev/null"; g "$c" 2>/dev/null
+          echo "== same, with the step's stderr made write-only"; ( f "$c" 2>/dev/null ) 2>"$RUNNER_TEMP/wo"
+      - name: a write-only descriptor given to the NUL check
         run: |
-          # Best effort: without the directory the run goes ahead with no snapshots.
-          if mkdir -p "$RUNNER_TEMP/diag"; then export SHMUTANT_DIAG_DIR="$RUNNER_TEMP/diag"; fi
-          perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV or die "exec: $!\n"' bash shmutant.sh run test/mutants.sh --workdir "$RUNNER_TEMP/mutants" --keep > mutants.tsv
-      - name: verdicts
-        if: always()
-        run: cat mutants.tsv || true
-      # Cancelled as well: a job stopped at its bound keeps what its rows wrote.
-      - uses: actions/upload-artifact@v7.0.1
-        if: failure() || cancelled()
-        with:
-          name: mutants-linux
-          path: |
-            mutants.tsv
-            ${{ runner.temp }}/mutants/*/output
-            ${{ runner.temp }}/mutants/*/verdict
-            ${{ runner.temp }}/diag
-
-  # Branch protection requires a check named `linux`. A skipped job reports success to it, so this
-  # one always runs, and fails unless both halves passed.
-  linux:
-    if: ${{ always() }}
-    needs: [linux-suite, linux-mutants]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: linux-suite and linux-mutants both passed
-        env:
-          SUITE: ${{ needs.linux-suite.result }}
-          MUTANTS: ${{ needs.linux-mutants.result }}
+          exec {w}>"$RUNNER_TEMP/wo2"
+          nul="$(set -o pipefail; command -p tr -cd '\000' <&"$w" 2>/dev/null | command -p wc -c 2>/dev/null)"; echo "pipefail rc=$? nul=[$nul]"
+          nul="$(command -p tr -cd '\000' <&"$w" 2>/dev/null | command -p wc -c 2>/dev/null)"; echo "no pipefail rc=$? nul=[$nul]"
+      - name: a process naming itself through /proc/self/comm
         run: |
-          echo "linux-suite: $SUITE, linux-mutants: $MUTANTS"
-          [ "$SUITE" = success ] && [ "$MUTANTS" = success ]
-
-  adapters:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: cache bash ${{ env.CI_BASH }}
-        id: cache-bash
-        uses: actions/cache@v6.1.0
-        with:
-          path: ~/bash-${{ env.CI_BASH }}
-          key: bash-${{ env.CI_BASH }}-${{ env.BASH_SHA256 }}-${{ runner.os }}-${{ runner.arch }}
-      - name: build bash ${{ env.CI_BASH }}
-        if: steps.cache-bash.outputs.cache-hit != 'true'
+          ( printf 'sl\neep' > "/proc/$BASHPID/comm"; echo "write rc=$?"; od -c "/proc/$BASHPID/stat" | head -3; wc -l < "/proc/$BASHPID/stat" )
+      - name: the copied sleep
         run: |
-          curl -fsSL -o bash.tar.gz "https://ftp.gnu.org/gnu/bash/bash-${CI_BASH}.tar.gz"
-          echo "${BASH_SHA256}  bash.tar.gz" | sha256sum -c -
-          tar -xzf bash.tar.gz
-          cd "bash-${CI_BASH}"
-          ./configure --prefix="$HOME/bash-${CI_BASH}" > /dev/null
-          make -j"$(nproc)" > /dev/null
-          make install > /dev/null
-      - name: put bash ${{ env.CI_BASH }} first on PATH
-        run: echo "$HOME/bash-${CI_BASH}/bin" >> "$GITHUB_PATH"
-      - name: install Bats ${{ env.BATS_VERSION }}
+          cp "$(command -v sleep)" "$RUNNER_TEMP/sl"$'\n'"eep"; "$RUNNER_TEMP/sl"$'\n'"eep" 0; echo "rc=$?"
+      - name: the two units, with this image's bash
+        if: matrix.os == 'ubuntu-26.04'
         run: |
-          git -c advice.detachedHead=false clone -q --depth 1 --branch "v${BATS_VERSION}" https://github.com/bats-core/bats-core.git "$RUNNER_TEMP/bats"
-          got="$(git -C "$RUNNER_TEMP/bats" rev-parse HEAD)"
-          [ "$got" = "$BATS_COMMIT" ] || { echo "v${BATS_VERSION} is ${got}, not ${BATS_COMMIT}"; exit 1; }
-          echo "$RUNNER_TEMP/bats/bin" >> "$GITHUB_PATH"
-      - name: install ShellSpec ${{ env.SHELLSPEC_VERSION }}
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/shellspec.tar.gz" "https://github.com/shellspec/shellspec/releases/download/${SHELLSPEC_VERSION}/shellspec-dist.tar.gz"
-          echo "${SHELLSPEC_SHA256}  $RUNNER_TEMP/shellspec.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/shellspec.tar.gz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/shellspec" >> "$GITHUB_PATH"
-      - run: bash --version
-      - run: bats --version
-      - run: shellspec --version
-      - name: the Bats adapter in docs/integrating.md
-        run: bash test/adapters/check.sh bats
-      - name: the ShellSpec adapter in docs/integrating.md
-        run: bash test/adapters/check.sh shellspec
-
-  macos-suite:
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - run: brew install bash
-      - name: put Homebrew bash first on PATH
-        run: echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
-      - run: bash --version
-      - name: the floor guard re-executes from bash 3.2
-        run: /bin/bash shmutant.sh version
-      - name: suite
-        run: bash test/run.sh
-
-  # A runner of three CPUs runs the table three rows at a time, which takes up to about two hours (D25).
-  macos-mutants:
-    runs-on: macos-latest
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - run: brew install bash
-      - name: put Homebrew bash first on PATH
-        run: echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
-      - run: bash --version
-      # With SIGPIPE at its default, as under a terminal, cron or systemd: the runner hands every step
-      # one already ignored, which bash cannot restore, and under it a row on the freezing shell's own
-      # `trap '' PIPE` cannot be witnessed.
-      # SHMUTANT_DIAG_DIR: the process-table snapshots the harness and the suite take on a run whose
-      # group could not be verified and on a hang-up (#75), kept with the artifact below.
-      # --timeout 900: a macOS runner can run every unit three to five times slower than another, and
-      # the slowest units then pass 300 s with a mutation applied (D27).
-      - name: self-mutation
-        run: |
-          # Best effort: without the directory the run goes ahead with no snapshots.
-          if mkdir -p "$RUNNER_TEMP/diag"; then export SHMUTANT_DIAG_DIR="$RUNNER_TEMP/diag"; fi
-          perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV or die "exec: $!\n"' bash shmutant.sh run test/mutants.sh --workdir "$RUNNER_TEMP/mutants" --keep --timeout 900 > mutants.tsv
-      - name: verdicts
-        if: always()
-        run: cat mutants.tsv || true
-      # Cancelled as well: a job stopped at its bound keeps what its rows wrote.
-      - uses: actions/upload-artifact@v7.0.1
-        if: failure() || cancelled()
-        with:
-          name: mutants-macos
-          path: |
-            mutants.tsv
-            ${{ runner.temp }}/mutants/*/output
-            ${{ runner.temp }}/mutants/*/verdict
-            ${{ runner.temp }}/diag
-
-  # Branch protection requires a check named `macos`: as for `linux` above.
-  macos:
-    if: ${{ always() }}
-    needs: [macos-suite, macos-mutants]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: macos-suite and macos-mutants both passed
-        env:
-          SUITE: ${{ needs.macos-suite.result }}
-          MUTANTS: ${{ needs.macos-mutants.result }}
-        run: |
-          echo "macos-suite: $SUITE, macos-mutants: $MUTANTS"
-          [ "$SUITE" = success ] && [ "$MUTANTS" = success ]
+          for u in t_proc_scan_reads_each_stat_file_as_one_record t_counts_reading_fails_closed; do
+            SHMUTANT_SELECT="$u" bash test/run.sh || true
+          done
