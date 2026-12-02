@@ -2996,7 +2996,20 @@ t_proc_scan_reads_each_stat_file_as_one_record() {
     wait ) & local holder=$!
   local i=0; until [ -s "$T/nlpid" ] || [ "$i" -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
   local nlpid; nlpid="$(cat "$T/nlpid" 2>/dev/null)"
-  [ -n "$nlpid" ] && kill -0 "$nlpid" 2>/dev/null || { kill -TERM "$holder" 2>/dev/null; wait "$holder" 2>/dev/null; fail_ 'fixture: the newline-named process did not start'; return; }
+  # nl_end — TERM the holder through its job, so a holder already reaped is sent nothing (as
+  # _shmutant_ps_end does with KILL), then reap it.
+  nl_end() {
+    local js jp
+    while IFS=$' \t' read -r js jp _; do
+      case "$js" in '['*']'*) ;; *) continue ;; esac
+      [ "$jp" = "$holder" ] || continue
+      js="${js#\[}"; js="${js%%]*}"
+      case "$js" in ''|*[!0-9]*) break ;; esac
+      kill -TERM "%$js" 2>/dev/null; break
+    done <<< "$(jobs -l)"
+    wait "$holder" 2>/dev/null
+  }
+  [ -n "$nlpid" ] && kill -0 "$nlpid" 2>/dev/null || { nl_end; fail_ 'fixture: the newline-named process did not start'; return; }
   [ "$(wc -l < "/proc/$nlpid/stat")" -ge 2 ] || fail_ 'fixture: the named process has a stat file of one line'
   local rec; rec="$(_shmutant_proc_table | awk -v p="$nlpid" '$1 == p')"
   [ -n "$rec" ] || fail_ 'the newline-named process is missing from the proc table'
@@ -3006,7 +3019,7 @@ t_proc_scan_reads_each_stat_file_as_one_record() {
   eq "$(printf '%s\n' "$rec" | awk '{ print $3 }')" "$id" 'its start in the table is its identity'
   local n; n="$(_shmutant_descendants_started "$$" | awk -v p="$nlpid" '$1 == p' | wc -l | tr -d ' ')"
   [ "$n" -eq 1 ] || fail_ 'the newline-named process is not among the descendants with a start time'
-  kill -TERM "$holder" 2>/dev/null; wait "$holder" 2>/dev/null; true
+  nl_end; true
 }
 
 t_pool_refuses_a_prepared_tree_with_a_hard_link() {
@@ -3473,6 +3486,13 @@ t_counts_reading_fails_closed() {
   rd "$T/ok" unreadable
   eq "$SHMUTANT_RUN_COUNTS_BAD" 'its count lines could not be read' 'a NUL check that could not read is a failed read'
   eq "$SHMUTANT_RUN_COUNTS" '' 'and nothing is counted'
+  # a unit is bytes: under a UTF-8 locale, one that is not UTF-8 and one that is both count
+  local u8; u8="$(locale -a 2>/dev/null | grep -iE '^(C|en_US)\.utf-?8$' | head -n 1)"
+  if [ -z "$u8" ]; then echo "note: $_unit: no UTF-8 locale here; the byte case is not exercised"; return; fi
+  printf 'a\377\t1\n\303\251\t2\n' > "$T/bytes"
+  LC_ALL="$u8" rd "$T/bytes"
+  eq "$SHMUTANT_RUN_COUNTS_BAD" '' "under $u8, a unit that is not UTF-8 is read"
+  eq "$SHMUTANT_RUN_COUNTS" $'a\377\t1\n\303\251\t2' 'and both units are counted'
 }
 
 t_counts_diff_names_the_first_difference() {
