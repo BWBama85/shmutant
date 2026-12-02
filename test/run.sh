@@ -9636,6 +9636,7 @@ EOF
     hasnt "$out" 'fixture: ' "t_zz_$c: its fixture held"
     pid="$(cat "$T/$c.pid" 2>/dev/null)"
     [ -n "$pid" ] || { fail_ "t_zz_$c never started its leftover"; continue; }
+    case "$out" in *"t_zz_$c: left behind (pid ppid stat args):"$'\n'"  $pid "*' sleep 30'*) ;; *) fail_ "t_zz_$c: its leftover was not listed by pid and command" ;; esac
     wait_gone "$pid" || { fail_ "the leftover of t_zz_$c survived the sweep"; kill -KILL "$pid" 2>/dev/null; }
   done
   # A relative TMPDIR: the unit changes into its own directory before its EXIT trap snapshots, and
@@ -10952,6 +10953,8 @@ t_unit_leftovers_fails_closed() {
   case "$real" in e*) stale=e1 ;; *[!0-9]*) stale='Thu Jan  1 00:00:00 1970' ;; *) stale=1 ;; esac
   left=(); unit_leftovers "$leak:$stale" "$leak:$real"
   case " ${left[*]%%:*} " in *" $leak "*) ;; *) fail_ 'a live process recorded after a stale identity at its pid was not reported' ;; esac
+  # Named from the table that found it: once it has gone, that line is all there is to name it by.
+  case $'\n'"${left_named[*]-}" in *$'\n'"$leak "*' sleep 30'*) ;; *) fail_ "a leftover was not named from the table that found it: [${left_named[*]-}]" ;; esac
   # Elapsed-time identities a second apart both match one live process: it is still one leftover.
   ( _shmutant_identity_table() { SHMUTANT_START=(["$leak"]=e100); }
     left=(); unit_leftovers "$leak:e100" "$leak:e101"
@@ -11659,12 +11662,14 @@ sampler_run() {
 # record. Only a read that worked can clear a process: both tables list at least this shell, so an
 # empty identity table sets `left_unverified` whatever the record holds, as does a sample recorded
 # while its table could not be read (`unverified`); an empty or failed state read keeps every
-# verified process.
+# verified process. `left_named` gets each leftover's `pid ppid stat args` line from the state read
+# that found it, so a leftover that ends before anything else reads the table is still named; it
+# is empty when that read failed.
 unit_leftovers() {
-  local p id st table line
+  local p id st pp args table line
   local -a found=()
-  local -A SHMUTANT_START=() state=() got=()
-  left=(); left_unverified=0
+  local -A SHMUTANT_START=() state=() got=() named=()
+  left=(); left_named=(); left_unverified=0
   _shmutant_identity_table
   if [ "${#SHMUTANT_START[@]}" -eq 0 ]; then
     left_unverified=1
@@ -11679,12 +11684,12 @@ unit_leftovers() {
     [ -n "${SHMUTANT_START[$p]:-}" ] && _shmutant_same_start "${SHMUTANT_START[$p]}" "$id" && { found+=("$p:$id"); got["$p"]=1; }
   done
   [ "${#found[@]}" -gt 0 ] || return 0
-  if ! table="$(command -p ps -A -o pid= -o stat= 2>/dev/null)" || [ -z "$table" ]; then
+  if ! table="$(command -p ps -A -o pid= -o ppid= -o stat= -o args= 2>/dev/null)" || [ -z "$table" ]; then
     left=("${found[@]}"); return 0
   fi
-  while read -r p st; do [ -n "$p" ] && state["$p"]="$st"; done <<< "$table"
+  while read -r p pp st args; do [ -n "$p" ] && { state["$p"]="$st"; named["$p"]="$p $pp $st $args"; }; done <<< "$table"
   for p in "${found[@]}"; do
-    case "${state[${p%%:*}]:-}" in ''|Z*) ;; *) left+=("$p") ;; esac
+    case "${state[${p%%:*}]:-}" in ''|Z*) ;; *) left+=("$p"); left_named+=("${named[${p%%:*}]:0:200}") ;; esac
   done
 }
 
@@ -11780,9 +11785,13 @@ sweep_unit() {
     urc=1; unshown=1
   fi
   if [ "${#left[@]}" -gt 0 ]; then
-    # Named before the kill: a leftover is diagnosed from this list, not from a count.
+    # Named before the kill: a leftover is diagnosed from this list, not from a count. From the
+    # table that found it, so one that ends on its own just after is named too; read again only
+    # when that table could not be read.
     { printf 'run.sh: %s: left behind (pid ppid stat args):\n' "$u"
-      command -p ps -o pid= -o ppid= -o stat= -o args= -p "$(IFS=,; printf '%s' "${left[*]%%:*}")" 2>/dev/null | command -p cut -c1-200
+      if [ "${#left_named[@]}" -gt 0 ]; then printf '%s\n' "${left_named[@]}"
+      else command -p ps -o pid= -o ppid= -o stat= -o args= -p "$(IFS=,; printf '%s' "${left[*]%%:*}")" 2>/dev/null | command -p cut -c1-200
+      fi
     } | command -p sed 's/^/  /'
     victims=("${left[@]}")
     # `0:` names no root: only the victims, each still the process it was, are frozen and killed.
@@ -12013,7 +12022,7 @@ suite_signalled() {
 
 main() {
   local units u ran=0 failed=0 swept=0 urc sfd sfd2 ffd ffd2 sw hr hx ufd urd tw f sd left_unverified=0
-  local -a left=()
+  local -a left=() left_named=()
   ps_runs || { echo 'run.sh: ps cannot run here (sandboxed?); the suite needs it, so no unit was run. Run the suite outside the sandbox.' >&2; exit 2; }
   # Checked as the harness checks it, then hidden from the units again.
   SHMUTANT_DIAG_DIR="$SUITE_DIAG_DIR"; SHMUTANT_DIAG_ID=""
