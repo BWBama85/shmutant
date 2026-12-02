@@ -25,6 +25,7 @@ jobs:
           for f in 0 1 2; do echo "fd $f -> $(readlink /proc/$$/fd/$f)"; grep flags /proc/$$/fdinfo/$f; done
       - name: a closed number given to the NUL check, called plain and with 2>/dev/null
         run: |
+          set +e
           f() { echo "--- c=$1"; nul="$(set -o pipefail; command -p tr -cd '\000' <&"$1" 2>/dev/null | command -p wc -c 2>/dev/null)"; echo "rc=$? nul=[$nul]"; }
           g() { ls -l /proc/$BASHPID/fd | grep -E " $1 -> " || echo "fd $1 not open in the shell"; grep flags /proc/$BASHPID/fdinfo/"$1" 2>/dev/null || true; }
           printf 'x\n' > "$RUNNER_TEMP/fdp"
@@ -35,6 +36,7 @@ jobs:
           echo "== same, with the step's stderr made write-only"; ( f "$c" 2>/dev/null ) 2>"$RUNNER_TEMP/wo"
       - name: a write-only descriptor given to the NUL check
         run: |
+          set +e
           exec {w}>"$RUNNER_TEMP/wo2"
           nul="$(set -o pipefail; command -p tr -cd '\000' <&"$w" 2>/dev/null | command -p wc -c 2>/dev/null)"; echo "pipefail rc=$? nul=[$nul]"
           nul="$(command -p tr -cd '\000' <&"$w" 2>/dev/null | command -p wc -c 2>/dev/null)"; echo "no pipefail rc=$? nul=[$nul]"
@@ -43,8 +45,21 @@ jobs:
           ( printf 'sl\neep' > "/proc/$BASHPID/comm"; echo "write rc=$?"; od -c "/proc/$BASHPID/stat" | head -3; wc -l < "/proc/$BASHPID/stat" )
       - name: the copied sleep
         run: |
+          set +e
           cp "$(command -v sleep)" "$RUNNER_TEMP/sl"$'\n'"eep"; "$RUNNER_TEMP/sl"$'\n'"eep" 0; echo "rc=$?"
-      - name: the two units, with this image's bash
+      - name: the unit as main has it, with the descriptors traced inside _shmutant_read_counts
+        if: matrix.os == 'ubuntu-26.04'
+        run: |
+          set +e
+          git fetch -q --depth=1 origin main:refs/remotes/origin/main
+          d="$RUNNER_TEMP/old"; mkdir -p "$d/test"; git show origin/main:shmutant.sh > "$d/shmutant.sh"; git show origin/main:test/run.sh > "$d/test/run.sh"
+          tf="$RUNNER_TEMP/fdtrace"; export tf
+          perl -0pi -e 's/(_shmutant_read_counts\(\) \{\n  local got nul\n)/$1  { echo "== args \$*"; for f in \/proc\/\$BASHPID\/fd\/*; do echo "\$f -> \$(readlink "\$f") flags \$(grep flags "\/proc\/\$BASHPID\/fdinfo\/\${f##*\/}" | cut -f2)"; done; } >> "\$tf" 2>&1\n/' "$d/shmutant.sh"
+          grep -c 'fdtrace\|== args' "$d/shmutant.sh"
+          bash --version | head -1
+          SHMUTANT_SELECT=t_counts_reading_fails_closed bash "$d/test/run.sh"; echo "unit rc=$?"
+          cat "$tf"
+      - name: the two units as this branch has them, with this image's bash
         if: matrix.os == 'ubuntu-26.04'
         run: |
           for u in t_proc_scan_reads_each_stat_file_as_one_record t_counts_reading_fails_closed; do
