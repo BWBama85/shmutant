@@ -227,11 +227,13 @@ jobs:
       # `trap '' PIPE` cannot be witnessed.
       # SHMUTANT_DIAG_DIR: the process-table snapshots the harness and the suite take on a run whose
       # group could not be verified and on a hang-up (#75), kept with the artifact below.
+      # --timeout 900: a macOS runner can run every unit three to five times slower than another, and
+      # the slowest units then pass 300 s with a mutation applied (D27).
       - name: self-mutation
         run: |
           # Best effort: without the directory the run goes ahead with no snapshots.
           if mkdir -p "$RUNNER_TEMP/diag"; then export SHMUTANT_DIAG_DIR="$RUNNER_TEMP/diag"; fi
-          perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV or die "exec: $!\n"' bash shmutant.sh run test/mutants.sh --workdir "$RUNNER_TEMP/mutants" --keep > mutants.tsv
+          perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV or die "exec: $!\n"' bash shmutant.sh run test/mutants.sh --workdir "$RUNNER_TEMP/mutants" --keep --timeout 900 > mutants.tsv
       - name: verdicts
         if: always()
         run: cat mutants.tsv || true
