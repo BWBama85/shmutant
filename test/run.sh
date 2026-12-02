@@ -2986,12 +2986,16 @@ t_proc_scan_reads_each_stat_file_as_one_record() {
   if [ "${SHMUTANT_PROC:-0}" != 1 ]; then echo "note: $_unit: no /proc here; the stat records are not exercised on this platform"; return; fi
   command -v perl > /dev/null 2>&1 || { echo "note: $_unit: no perl here; the stat records are not exercised"; return; }
   # Its pid is renamed into place only once the name is set, so a pid read below is already
-  # newline-named.
+  # newline-named. The name's first line reads as a record with parent 1 of its own: a scanner
+  # that took each line apart would report that parent. The holder ends perl on TERM, so a perl
+  # still starting when the unit gives up does not outlive it.
   # shellcheck disable=SC2016
-  ( perl -e '$0 = "sl\neep"; my $f; open($f, ">", "$ARGV[0].tmp") && print($f "$$\n") && close($f) && rename("$ARGV[0].tmp", $ARGV[0]) or exit 1; sleep 30' "$T/nlpid" & wait ) & local holder=$!
+  ( trap 'kill -KILL "$p" 2>/dev/null; wait "$p" 2>/dev/null; exit 1' TERM
+    perl -e '$0 = "x) S 1 1 1\neep"; my $f; open($f, ">", "$ARGV[0].tmp") && print($f "$$\n") && close($f) && rename("$ARGV[0].tmp", $ARGV[0]) or exit 1; sleep 30' "$T/nlpid" & p=$!
+    wait ) & local holder=$!
   local i=0; until [ -s "$T/nlpid" ] || [ "$i" -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
   local nlpid; nlpid="$(cat "$T/nlpid" 2>/dev/null)"
-  [ -n "$nlpid" ] && kill -0 "$nlpid" 2>/dev/null || { kill -KILL "$holder" 2>/dev/null; wait "$holder" 2>/dev/null; fail_ 'fixture: the newline-named process did not start'; return; }
+  [ -n "$nlpid" ] && kill -0 "$nlpid" 2>/dev/null || { kill -TERM "$holder" 2>/dev/null; wait "$holder" 2>/dev/null; fail_ 'fixture: the newline-named process did not start'; return; }
   [ "$(wc -l < "/proc/$nlpid/stat")" -ge 2 ] || fail_ 'fixture: the named process has a stat file of one line'
   local rec; rec="$(_shmutant_proc_table | awk -v p="$nlpid" '$1 == p')"
   [ -n "$rec" ] || fail_ 'the newline-named process is missing from the proc table'
@@ -3448,7 +3452,7 @@ t_counts_reading_fails_closed() {
   rd() {
     local use
     exec {r}<"$1" {r2}<"$1"; use="$r2"
-    if [ "${2:-}" = unreadable ]; then exec {c}>>"$1"; use="$c"; fi
+    if [ "${2:-}" = unreadable ]; then exec {c}>>"$1" || { fail_ 'fixture: no write-only descriptor'; exec {r}<&- {r2}<&-; return 1; }; use="$c"; fi
     SHMUTANT_RUN_COUNTS=""; SHMUTANT_RUN_COUNTS_BAD=""
     _shmutant_read_counts "$r" "$use" 2>/dev/null
     exec {r}<&- {r2}<&-

@@ -1784,7 +1784,7 @@ shmutant_mut 'counts that did not all reach the pool are compared anyway' \
   't_counts_need_their_end_marker'
 shmutant_mut 'a NUL count that failed partway reads as none' \
   'nul="$(set -o pipefail; command -p dd' \
-  'nul="$(command -p dd' \
+  'nul="$(set +o pipefail; command -p dd' \
   't_counts_reading_fails_closed'
 shmutant_mut 'counting runs on past the second start' \
   '{ if (++n > 1) exit; s = substr(s, i + 1) }' \

@@ -2337,7 +2337,8 @@ _shmutant_run_bounded() {
 # keeps it, another ends the line there), and the shell drops it, so `a<NUL>b` could come back as
 # unit `ab`. Totals stay within nine digits, so awk's doubles hold them exactly. The NUL count is a
 # pipeline, run under pipefail: a read that failed partway must not read as none. dd reads <fd2>,
-# not tr: uutils' tr, wc and cat end with status 0 on a read that failed, and its dd does not (D28).
+# not tr: given a descriptor open for writing only, uutils' tr, wc and cat end with status 0, and
+# its dd does not (D28).
 _shmutant_read_counts() {
   local got nul
   if ! nul="$(set -o pipefail; command -p dd bs=65536 <&"$2" 2>/dev/null | command -p tr -cd '\000' 2>/dev/null | command -p wc -c 2>/dev/null)"; then
