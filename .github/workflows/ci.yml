@@ -47,6 +47,20 @@ jobs:
         run: |
           set +e
           cp "$(command -v sleep)" "$RUNNER_TEMP/sl"$'\n'"eep"; "$RUNNER_TEMP/sl"$'\n'"eep" 0; echo "rc=$?"
+      - name: which tools report a read that fails
+        run: |
+          set +e
+          printf 'a\tb\n' > "$RUNNER_TEMP/rd"; mkdir -p "$RUNNER_TEMP/dir"
+          exec {w}>>"$RUNNER_TEMP/rd"; exec {d}<"$RUNNER_TEMP/dir"
+          for fd in "$w" "$d"; do
+            echo "=== fd $fd ($( [ "$fd" = "$w" ] && echo write-only || echo directory ))"
+            for t in "tr -cd \\000" "tr -d x" "wc -c" "cat" "od -An -c" "head -c 100" "dd bs=512 status=none" "awk 1" "grep -c ." "cksum"; do
+              out="$(eval "command -p $t" <&"$fd" 2>"$RUNNER_TEMP/e")"; rc=$?
+              printf '%-24s rc=%s out=[%s] err=[%s]\n' "$t" "$rc" "$(printf '%s' "$out" | od -An -c | tr -s ' ' | head -c 60)" "$(head -c 120 "$RUNNER_TEMP/e")"
+            done
+            read -r -u "$fd" x 2>"$RUNNER_TEMP/e"; echo "bash read rc=$? err=[$(cat "$RUNNER_TEMP/e")]"
+          done
+          ls -l "$(command -v awk)" "$(command -v grep)" "$(command -v cat)" "$(command -v od)"
       - name: the unit as main has it, with the descriptors traced inside _shmutant_read_counts
         if: matrix.os == 'ubuntu-26.04'
         run: |
