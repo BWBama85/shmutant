@@ -2980,13 +2980,15 @@ t_pool_refuses_a_prepared_tree_with_a_newline_name() {
 t_proc_scan_reads_each_stat_file_as_one_record() {
   # on Linux a process whose comm holds a newline has a stat file spanning lines; it is still
   # found with its parent and its start time.
-  # The process is a subshell that names itself through /proc/<pid>/comm and waits in a builtin
-  # read. A copied program can refuse to run under another name: a multi-call coreutils picks
-  # its program by that name (D28).
+  # The process is perl, named through `$0` (one prctl PR_SET_NAME on Linux; a shell's printf to
+  # /proc/<pid>/comm can arrive as two writes, the second replacing the first). A copied program can
+  # refuse to run under another name: a multi-call coreutils picks its program by that name (D28).
   if [ "${SHMUTANT_PROC:-0}" != 1 ]; then echo "note: $_unit: no /proc here; the stat records are not exercised on this platform"; return; fi
-  command -p mkfifo "$T/nlwait" || { fail_ 'fixture: no FIFO'; return; }
-  # Its pid is written only once the name is set, so a pid read below is already newline-named.
-  ( ( printf 'sl\neep' > "/proc/$BASHPID/comm" && echo "$BASHPID" > "$T/nlpid" && read -r -t 30 <> "$T/nlwait" ) & wait ) & local holder=$!
+  command -v perl > /dev/null 2>&1 || { echo "note: $_unit: no perl here; the stat records are not exercised"; return; }
+  # Its pid is renamed into place only once the name is set, so a pid read below is already
+  # newline-named.
+  # shellcheck disable=SC2016
+  ( perl -e '$0 = "sl\neep"; my $f; open($f, ">", "$ARGV[0].tmp") && print($f "$$\n") && close($f) && rename("$ARGV[0].tmp", $ARGV[0]) or exit 1; sleep 30' "$T/nlpid" & wait ) & local holder=$!
   local i=0; until [ -s "$T/nlpid" ] || [ "$i" -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
   local nlpid; nlpid="$(cat "$T/nlpid" 2>/dev/null)"
   [ -n "$nlpid" ] && kill -0 "$nlpid" 2>/dev/null || { kill -KILL "$holder" 2>/dev/null; wait "$holder" 2>/dev/null; fail_ 'fixture: the newline-named process did not start'; return; }
