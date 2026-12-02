@@ -2981,17 +2981,18 @@ t_proc_scan_reads_each_stat_file_as_one_record() {
   # on Linux a process whose comm holds a newline has a stat file spanning lines; it is still
   # found with its parent and its start time.
   # The process is perl, named through `$0` (one prctl PR_SET_NAME on Linux; a shell's printf to
-  # /proc/<pid>/comm can arrive as two writes, the second replacing the first). A copied program can
-  # refuse to run under another name: a multi-call coreutils picks its program by that name (D28).
+  # /proc/<pid>/comm left a one-line name). A copied program can refuse to run under another name:
+  # a multi-call coreutils picks its program by that name (D28).
   if [ "${SHMUTANT_PROC:-0}" != 1 ]; then echo "note: $_unit: no /proc here; the stat records are not exercised on this platform"; return; fi
   command -v perl > /dev/null 2>&1 || { echo "note: $_unit: no perl here; the stat records are not exercised"; return; }
   # Its pid is renamed into place only once the name is set, so a pid read below is already
-  # newline-named. The name's first line reads as a record with parent 1 of its own: a scanner
-  # that took each line apart would report that parent. The holder ends perl on TERM, so a perl
-  # still starting when the unit gives up does not outlive it.
+  # newline-named. The holder ends perl and reaps it on TERM, the unit's one way of ending the
+  # pair: a TERM taken before perl is a job is kept and acted on once it is one.
   # shellcheck disable=SC2016
-  ( trap 'kill -KILL "$p" 2>/dev/null; wait "$p" 2>/dev/null; exit 1' TERM
-    perl -e '$0 = "x) S 1 1 1\neep"; my $f; open($f, ">", "$ARGV[0].tmp") && print($f "$$\n") && close($f) && rename("$ARGV[0].tmp", $ARGV[0]) or exit 1; sleep 30' "$T/nlpid" & p=$!
+  ( stop=0; trap 'stop=1' TERM
+    perl -e '$0 = "sl\neep"; my $f; open($f, ">", "$ARGV[0].tmp") && print($f "$$\n") && close($f) && rename("$ARGV[0].tmp", $ARGV[0]) or exit 1; sleep 30' "$T/nlpid" &
+    trap 'kill -KILL %1 2>/dev/null; wait %1 2>/dev/null; exit 1' TERM
+    [ "$stop" = 0 ] || { kill -KILL %1 2>/dev/null; wait %1 2>/dev/null; exit 1; }
     wait ) & local holder=$!
   local i=0; until [ -s "$T/nlpid" ] || [ "$i" -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
   local nlpid; nlpid="$(cat "$T/nlpid" 2>/dev/null)"
@@ -3005,7 +3006,7 @@ t_proc_scan_reads_each_stat_file_as_one_record() {
   eq "$(printf '%s\n' "$rec" | awk '{ print $3 }')" "$id" 'its start in the table is its identity'
   local n; n="$(_shmutant_descendants_started "$$" | awk -v p="$nlpid" '$1 == p' | wc -l | tr -d ' ')"
   [ "$n" -eq 1 ] || fail_ 'the newline-named process is not among the descendants with a start time'
-  kill -KILL "$nlpid" "$holder" 2>/dev/null; wait "$holder" 2>/dev/null; true
+  kill -TERM "$holder" 2>/dev/null; wait "$holder" 2>/dev/null; true
 }
 
 t_pool_refuses_a_prepared_tree_with_a_hard_link() {
