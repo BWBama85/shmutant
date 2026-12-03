@@ -4157,6 +4157,9 @@ _shmutant_cli_run() {
     esac
   done
   [ -n "$plan" ] || { _shmutant_err "run: a plan file is required"; _shmutant_usage >&2; return 2; }
+  # The sampler below keeps its sleep in `s`. A readonly `s` (a BASH_ENV file can make one) would
+  # fail its declaration and leave the trap a value of the caller's to signal.
+  if _shmutant_readonly s; then _shmutant_err "run: s is readonly in the CLI's shell — the run's sampler keeps its own state in that name"; return 2; fi
   case "$plan$wd" in *$'\n'*) _shmutant_err "run: a path containing a newline is refused"; return 2 ;; esac
   [ -f "$plan" ] || { _shmutant_err "run: plan not found: $plan"; return 2; }
   SHMUTANT_PLAN_DIR="$(_shmutant_abs "$(command -p dirname -- "$plan")")" || { _shmutant_err "run: cannot resolve $plan"; return 2; }
@@ -4261,8 +4264,11 @@ _shmutant_cli_run() {
   ) < /dev/null & SHMUTANT_CLI_CHILD=$!
   builtin set +m
   # Stopped with TERM: the trap ends the sleep in flight, which would otherwise outlive the run. Its
-  # pid is cleared once reaped, so the trap never signals a number that may have been reused since.
-  ( trap 'kill "$s" 2>/dev/null; exit 0' TERM; s=""; while kill -0 "$SHMUTANT_CLI_CHILD" 2>/dev/null; do SHMUTANT_PS_BOUND=5 SHMUTANT_PS_UNSETTLES="" _shmutant_snapshot "$SHMUTANT_CLI_CHILD"; command -p sleep 0.5 & s=$!; wait "$s"; s=""; done ) 1>&"$SHMUTANT_CLI_SEEN_W" 2>/dev/null < /dev/null & SHMUTANT_CLI_SAMPLER=$!
+  # pid is cleared once reaped, so the trap does not signal a sleep reaped on an earlier pass.
+  # `s` is declared before the trap can read it: a BASH_ENV file can make the name a nameref (which
+  # would empty SHMUTANT_CLI_CHILD) or an integer (which reads "" as 0, a `kill 0`), and with
+  # localvar_inherit off the declaration takes neither attribute.
+  ( local s=""; trap 'kill "$s" 2>/dev/null; exit 0' TERM; while kill -0 "$SHMUTANT_CLI_CHILD" 2>/dev/null; do SHMUTANT_PS_BOUND=5 SHMUTANT_PS_UNSETTLES="" _shmutant_snapshot "$SHMUTANT_CLI_CHILD"; command -p sleep 0.5 & s=$!; wait "$s"; s=""; done ) 1>&"$SHMUTANT_CLI_SEEN_W" 2>/dev/null < /dev/null & SHMUTANT_CLI_SAMPLER=$!
   SHMUTANT_CLI_CHILD_ID="$(SHMUTANT_PS_BOUND=10 SHMUTANT_PS_UNSETTLES="" _shmutant_identity "$SHMUTANT_CLI_CHILD" 2>/dev/null)" || SHMUTANT_CLI_CHILD_ID=""
   SHMUTANT_CLI_SPAWNING=0
   [ -z "${SHMUTANT_CLI_ABORT_PENDING:-}" ] || { local p="$SHMUTANT_CLI_ABORT_PENDING"; SHMUTANT_CLI_ABORT_PENDING=""; _shmutant_cli_abort "$p"; }
