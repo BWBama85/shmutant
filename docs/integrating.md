@@ -321,7 +321,9 @@ back on has undone the switch. Without the option, an attribute you gave a varia
 array, a nameref) does not reach the names the pool and the two helpers assign: each is declared
 by the library before it is assigned, so your variable is neither written nor read in its place
 (the `SHMUTANT_*` globals are the library's own state). The CLI turns the
-option off for its own process, where `BASHOPTS` or a `BASH_ENV` file could have set it. The two helpers also make the pool's shadow check on entry and refuse (status 1) a
+option off for its own process, where `BASHOPTS` or a `BASH_ENV` file could have set it, and
+declares the scratch names it assigns there, so an integer or nameref attribute a `BASH_ENV` file
+gave a variable of one of those names does not reach them. The two helpers also make the pool's shadow check on entry and refuse (status 1) a
 shell whose function stands in for a builtin they rely on. All three, the pool included,
 refuse first (status 2 for the pool, 1 for the helpers) a shell that made one of the names they
 keep their own state in readonly: bash refuses a local over a readonly global, and the assignment

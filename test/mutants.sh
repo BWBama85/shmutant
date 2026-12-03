@@ -1622,6 +1622,12 @@ shmutant_mut 'the CLI sampler keeps the pid of a sleep it already reaped' \
   'wait "$s"; s=""; done )' \
   'wait "$s"; done )' \
   't_cli_sampler_never_signals_a_reaped_sleep'
+shmutant_mut 'the CLI sampler assigns s undeclared, under an attribute BASH_ENV gave it (#98)' \
+  '( local s=""; trap '"'"'kill "$s" 2>/dev/null; exit 0'"'"' TERM; while' \
+  '( trap '"'"'kill "$s" 2>/dev/null; exit 0'"'"' TERM; s=""; while' \
+  't_cli_samples_under_a_bash_env_nameref_on_s'
+# (no row on declaring s after the trap rather than before it: a TERM would have to land between
+# the two commands, and no unit can place one there deterministically)
 # (no row on the run watchdog clearing its sleep pid after the wait: that loop lives inside
 # _shmutant_run_bounded, and no unit can land a TERM between two of its polls deterministically)
 shmutant_mut 'the group is signalled after its holder has gone' \
