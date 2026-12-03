@@ -21,11 +21,9 @@ env:
   SHELLSPEC_VERSION: "0.28.1"
   SHELLSPEC_SHA256: 350d3de04ba61505c54eda31a3c2ee912700f1758b1a80a284bc08fd8b6c5992
 
-# Every Linux job names its image: ubuntu-latest hands some runs ubuntu-26.04, where two units of the
-# suite fail (#97).
 jobs:
   shellcheck:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
@@ -37,7 +35,7 @@ jobs:
       - run: shellcheck --severity=warning -e SC1091 shmutant.sh test/run.sh test/mutants.sh test/adapters/check.sh test/adapters/bats/test/mutants.sh test/adapters/bats/lib/parse.sh test/adapters/shellspec/spec/mutants.sh test/adapters/shellspec/lib/parse.sh scripts/release.sh scripts/bump.sh test/release.sh
 
   checksum:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
@@ -47,7 +45,7 @@ jobs:
   release:
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -58,16 +56,21 @@ jobs:
         run: PATH="/bin:$PATH" bash test/release.sh
 
   linux-suite:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
+      # ubuntu-latest can be either of two releases: a bash built against one release's libc is not
+      # restored onto the other.
+      - name: the image's release
+        id: image
+        run: . /etc/os-release && echo "release=$ID-$VERSION_ID" >> "$GITHUB_OUTPUT"
       - name: cache bash ${{ env.CI_BASH }}
         id: cache-bash
         uses: actions/cache@v6.1.0
         with:
           path: ~/bash-${{ env.CI_BASH }}
-          key: bash-${{ env.CI_BASH }}-${{ env.BASH_SHA256 }}-${{ runner.os }}-${{ runner.arch }}
+          key: bash-${{ env.CI_BASH }}-${{ env.BASH_SHA256 }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.release }}
       - name: build bash ${{ env.CI_BASH }}
         if: steps.cache-bash.outputs.cache-hit != 'true'
         run: |
@@ -92,16 +95,21 @@ jobs:
           TMPDIR="$d" bash test/run.sh
 
   linux-mutants:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7.0.1
+      # ubuntu-latest can be either of two releases: a bash built against one release's libc is not
+      # restored onto the other.
+      - name: the image's release
+        id: image
+        run: . /etc/os-release && echo "release=$ID-$VERSION_ID" >> "$GITHUB_OUTPUT"
       - name: cache bash ${{ env.CI_BASH }}
         id: cache-bash
         uses: actions/cache@v6.1.0
         with:
           path: ~/bash-${{ env.CI_BASH }}
-          key: bash-${{ env.CI_BASH }}-${{ env.BASH_SHA256 }}-${{ runner.os }}-${{ runner.arch }}
+          key: bash-${{ env.CI_BASH }}-${{ env.BASH_SHA256 }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.release }}
       - name: build bash ${{ env.CI_BASH }}
         if: steps.cache-bash.outputs.cache-hit != 'true'
         run: |
@@ -144,7 +152,7 @@ jobs:
   linux:
     if: ${{ always() }}
     needs: [linux-suite, linux-mutants]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: linux-suite and linux-mutants both passed
@@ -156,16 +164,21 @@ jobs:
           [ "$SUITE" = success ] && [ "$MUTANTS" = success ]
 
   adapters:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
+      # ubuntu-latest can be either of two releases: a bash built against one release's libc is not
+      # restored onto the other.
+      - name: the image's release
+        id: image
+        run: . /etc/os-release && echo "release=$ID-$VERSION_ID" >> "$GITHUB_OUTPUT"
       - name: cache bash ${{ env.CI_BASH }}
         id: cache-bash
         uses: actions/cache@v6.1.0
         with:
           path: ~/bash-${{ env.CI_BASH }}
-          key: bash-${{ env.CI_BASH }}-${{ env.BASH_SHA256 }}-${{ runner.os }}-${{ runner.arch }}
+          key: bash-${{ env.CI_BASH }}-${{ env.BASH_SHA256 }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.release }}
       - name: build bash ${{ env.CI_BASH }}
         if: steps.cache-bash.outputs.cache-hit != 'true'
         run: |
@@ -252,7 +265,7 @@ jobs:
   macos:
     if: ${{ always() }}
     needs: [macos-suite, macos-mutants]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: macos-suite and macos-mutants both passed

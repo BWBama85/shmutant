@@ -2978,23 +2978,48 @@ t_pool_refuses_a_prepared_tree_with_a_newline_name() {
 }
 
 t_proc_scan_reads_each_stat_file_as_one_record() {
-  # on Linux a process whose comm holds a newline (a program run through such a file name) has
-  # a stat file spanning lines; it is still found with its parent and its start time
+  # on Linux a process whose comm holds a newline has a stat file spanning lines; it is still
+  # found with its parent and its start time.
+  # The process is perl, named through `$0` (one prctl PR_SET_NAME on Linux; a shell's printf to
+  # /proc/<pid>/comm left a one-line name). A copied program can refuse to run under another name:
+  # a multi-call coreutils picks its program by that name (D28).
   if [ "${SHMUTANT_PROC:-0}" != 1 ]; then echo "note: $_unit: no /proc here; the stat records are not exercised on this platform"; return; fi
-  local sl nlsleep; sl="$(command -v sleep)"; nlsleep="$T/sl"$'\n'"eep"; cp "$sl" "$nlsleep"; chmod +x "$nlsleep"
-  ( "$nlsleep" 30 & echo $! > "$T/nlpid"; wait ) & local holder=$!
-  local i=0; until [ -s "$T/nlpid" ] || [ "$i" -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
-  local nlpid; nlpid="$(cat "$T/nlpid")"
-  [ -n "$nlpid" ] && kill -0 "$nlpid" 2>/dev/null || { kill -KILL "$holder" 2>/dev/null; fail_ 'fixture: the newline-named process did not start'; return; }
-  grep -q . "/proc/$nlpid/stat" && [ "$(wc -l < "/proc/$nlpid/stat")" -ge 2 ] || echo "note: $_unit: the kernel did not put a newline in comm; the multi-line case is not exercised"
+  command -v perl > /dev/null 2>&1 || { echo "note: $_unit: no perl here; the stat records are not exercised"; return; }
+  # Its pid is renamed into place only once the name is set, so a pid read below is already
+  # newline-named. The holder ends perl and reaps it on TERM, the unit's one way of ending the
+  # pair: a TERM taken before perl is a job is kept and acted on once it is one.
+  # shellcheck disable=SC2016
+  ( stop=0; trap 'stop=1' TERM
+    perl -e '$0 = "sl\neep"; my $f; open($f, ">", "$ARGV[0].tmp") && print($f "$$\n") && close($f) && rename("$ARGV[0].tmp", $ARGV[0]) or exit 1; sleep 30' "$T/nlpid" &
+    trap 'kill -KILL %1 2>/dev/null; wait %1 2>/dev/null; exit 1' TERM
+    [ "$stop" = 0 ] || { kill -KILL %1 2>/dev/null; wait %1 2>/dev/null; exit 1; }
+    wait ) & local holder=$!
+  wait_for "$T/nlpid" 50
+  local nlpid; nlpid="$(cat "$T/nlpid" 2>/dev/null)"
+  # nl_end — TERM the holder through its job, so a holder already reaped is sent nothing (as
+  # _shmutant_ps_end does with KILL), then reap it.
+  nl_end() {
+    local js jp
+    while IFS=$' \t' read -r js jp _; do
+      case "$js" in '['*']'*) ;; *) continue ;; esac
+      [ "$jp" = "$holder" ] || continue
+      js="${js#\[}"; js="${js%%]*}"
+      case "$js" in ''|*[!0-9]*) break ;; esac
+      kill -TERM "%$js" 2>/dev/null; break
+    done <<< "$(jobs -l)"
+    wait "$holder" 2>/dev/null
+  }
+  [ -n "$nlpid" ] && kill -0 "$nlpid" 2>/dev/null || { nl_end; fail_ 'fixture: the newline-named process did not start'; return; }
+  [ "$(wc -l < "/proc/$nlpid/stat")" -ge 2 ] || fail_ 'fixture: the named process has a stat file of one line'
   local rec; rec="$(_shmutant_proc_table | awk -v p="$nlpid" '$1 == p')"
   [ -n "$rec" ] || fail_ 'the newline-named process is missing from the proc table'
-  case "$rec" in *" $holder "*) ;; *) fail_ "the newline-named process carries the wrong parent: [$rec], parent should be $holder" ;; esac
+  eq "$(printf '%s\n' "$rec" | awk '{ print $2 }')" "$holder" 'the newline-named process carries its parent'
   local id; id="$(_shmutant_identity "$nlpid")"
   case "$id" in ''|*[!0-9]*) fail_ "the newline-named process has no numeric identity: [$id]" ;; esac
+  eq "$(printf '%s\n' "$rec" | awk '{ print $3 }')" "$id" 'its start in the table is its identity'
   local n; n="$(_shmutant_descendants_started "$$" | awk -v p="$nlpid" '$1 == p' | wc -l | tr -d ' ')"
   [ "$n" -eq 1 ] || fail_ 'the newline-named process is not among the descendants with a start time'
-  kill -KILL "$nlpid" "$holder" 2>/dev/null; wait "$holder" 2>/dev/null; true
+  nl_end; true
 }
 
 t_pool_refuses_a_prepared_tree_with_a_hard_link() {
@@ -3434,15 +3459,18 @@ t_counts_reading_fails_closed() {
   # byte anywhere refuses the lines, and a NUL count that could not be taken is a failed read,
   # never zero NUL bytes
   local r r2 c
-  # rd <file> [closed] — read <file>; with `closed`, the NUL check gets a descriptor number that
-  # is closed, taken after the reading ones so that neither reuses it
+  # rd <file> [unreadable] — read <file>; with `unreadable`, the NUL check gets a descriptor open
+  # on it for writing only, so its first read fails. A closed number would not do:
+  # the call's own `2>/dev/null` saves stderr in the lowest free number from 10, which can be
+  # the one just closed, and the check then reads stderr in its place (D28).
   rd() {
     local use
     exec {r}<"$1" {r2}<"$1"; use="$r2"
-    if [ "${2:-}" = closed ]; then exec {c}<"$1"; exec {c}<&-; use="$c"; fi
+    if [ "${2:-}" = unreadable ]; then exec {c}>>"$1" || { fail_ 'fixture: no write-only descriptor'; exec {r}<&- {r2}<&-; return 1; }; use="$c"; fi
     SHMUTANT_RUN_COUNTS=""; SHMUTANT_RUN_COUNTS_BAD=""
     _shmutant_read_counts "$r" "$use" 2>/dev/null
     exec {r}<&- {r2}<&-
+    [ "${2:-}" != unreadable ] || exec {c}>&-
   }
   printf 'a\t1\nb\t2\na\t3\n' > "$T/ok"
   rd "$T/ok"
@@ -3455,9 +3483,16 @@ t_counts_reading_fails_closed() {
   rd "$T/nul-mid"
   has "$SHMUTANT_RUN_COUNTS_BAD" 'hold a NUL byte' 'a NUL joining two well-formed lines is refused'
   eq "$SHMUTANT_RUN_COUNTS" '' 'and nothing is counted'
-  rd "$T/ok" closed
+  rd "$T/ok" unreadable
   eq "$SHMUTANT_RUN_COUNTS_BAD" 'its count lines could not be read' 'a NUL check that could not read is a failed read'
   eq "$SHMUTANT_RUN_COUNTS" '' 'and nothing is counted'
+  # a unit is bytes: under a UTF-8 locale, one that is not UTF-8 and one that is both count
+  local u8; u8="$(locale -a 2>/dev/null | grep -iE '^(C|en_US)\.utf-?8$' | head -n 1)"
+  if [ -z "$u8" ]; then echo "note: $_unit: no UTF-8 locale here; the byte case is not exercised"; return; fi
+  printf 'a\377\t1\n\303\251\t2\n' > "$T/bytes"
+  LC_ALL="$u8" rd "$T/bytes"
+  eq "$SHMUTANT_RUN_COUNTS_BAD" '' "under $u8, a unit that is not UTF-8 is read"
+  eq "$SHMUTANT_RUN_COUNTS" $'a\377\t1\n\303\251\t2' 'and both units are counted'
 }
 
 t_counts_diff_names_the_first_difference() {
