@@ -4157,6 +4157,9 @@ _shmutant_cli_run() {
     esac
   done
   [ -n "$plan" ] || { _shmutant_err "run: a plan file is required"; _shmutant_usage >&2; return 2; }
+  # The sampler below keeps its sleep in `s`. A readonly `s` (a BASH_ENV file can make one) would
+  # fail its declaration and leave the trap a value of the caller's to signal.
+  if _shmutant_readonly s; then _shmutant_err "run: s is readonly in the CLI's shell — the run's sampler keeps its own state in that name"; return 2; fi
   case "$plan$wd" in *$'\n'*) _shmutant_err "run: a path containing a newline is refused"; return 2 ;; esac
   [ -f "$plan" ] || { _shmutant_err "run: plan not found: $plan"; return 2; }
   SHMUTANT_PLAN_DIR="$(_shmutant_abs "$(command -p dirname -- "$plan")")" || { _shmutant_err "run: cannot resolve $plan"; return 2; }

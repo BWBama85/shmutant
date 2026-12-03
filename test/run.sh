@@ -11063,69 +11063,115 @@ t_cli_sampler_samples_under_a_nameref_on_s() {
 
 # shellcheck disable=SC2034
 t_cli_sampler_sends_no_kill_0_under_an_integer_s() {
-  # #98: a BASH_ENV file can make the sampler's `s` an integer. Assigned undeclared, `s=""` left it
-  # 0, and a TERM landing between two sleeps ran `kill 0`, a signal to the CLI's own process group.
-  # The TERM here lands during a snapshot, before the loop's first sleep has been started.
-  local sub sp="" i=0
+  # #98: a BASH_ENV file can make the sampler's `s` an integer, 0. Assigned undeclared, `s=""` left
+  # it 0, and a TERM with no sleep in flight called `kill 0`, which signals the CLI's own process
+  # group. The TERM lands at two points, each delivered by the sampler to itself, so no scheduler
+  # decides it: during a snapshot (between two sleeps), and right as its trap is installed (before
+  # a declaration that came after it). The kill stub records each target and forwards none of 0.
+  local sub sp case i rc
   sub="$(cli_sampler_src)"
   [ -n "$sub" ] || { fail_ 'could not find the CLI sampler in the source'; return; }
-  : > "$T/snaps"; : > "$T/ops"
-  ( shopt -u localvar_inherit
-    SHMUTANT_CLI_CHILD=$BASHPID
-    declare -g -i s
-    _shmutant_snapshot() { printf 'x\n' >> "$T/snaps"; command -p sleep 1; }
-    kill() {
-      [ "${1:-}" = -0 ] && { builtin kill "$@"; return; }
-      printf '[%s]\n' "${1:-}" >> "$T/ops"
-      # never forwarded: 0 is this shell's process group
-      [ "${1:-}" = 0 ] && return 0
-      builtin kill "$@"
-    }
-    start_sampler() { eval "$sub"' > /dev/null 2>&1 & sp=$!'; }
-    start_sampler
-    until [ -s "$T/snaps" ]; do i=$((i + 1)); [ "$i" -lt 200 ] || break; command -p sleep 0.05; done
-    builtin kill -TERM "$sp" 2>/dev/null; wait "$sp" 2>/dev/null )
-  [ -s "$T/snaps" ] || { fail_ 'fixture: the sampler never began a snapshot'; return; }
-  [ -s "$T/ops" ] || { fail_ 'fixture: the stopped sampler signalled nothing'; return; }
-  if grep -qx '\[0\]' "$T/ops"; then fail_ "a sampler stopped between two sleeps under an integer s sent kill 0: [$(tr '\n' ' ' < "$T/ops")]"; fi
+  for case in snapshot trap; do
+    : > "$T/snaps"; : > "$T/ops"; sp=""; i=0
+    ( shopt -u localvar_inherit
+      SHMUTANT_CLI_CHILD=$BASHPID
+      declare -g -i s=0
+      _shmutant_snapshot() { printf 'x\n' >> "$T/snaps"; [ "$case" != snapshot ] || builtin kill -TERM "$BASHPID"; }
+      # shellcheck disable=SC2064
+      [ "$case" != trap ] || trap() { builtin trap "$@"; builtin kill -TERM "$BASHPID"; }
+      kill() {
+        [ "${1:-}" = -0 ] && { builtin kill "$@"; return; }
+        printf '[%s]\n' "${1:-}" >> "$T/ops"
+        # never forwarded: 0 is this shell's process group
+        [ "${1:-}" = 0 ] && return 0
+        builtin kill "$@"
+      }
+      start_sampler() { eval "$sub"' > /dev/null 2>&1 & sp=$!'; }
+      start_sampler
+      until ! builtin kill -0 "$sp" 2>/dev/null; do i=$((i + 1)); [ "$i" -lt 200 ] || break; command -p sleep 0.05; done
+      builtin kill -KILL "$sp" 2>/dev/null; wait "$sp" 2>/dev/null )
+    [ "$case" != snapshot ] || [ -s "$T/snaps" ] || { fail_ 'fixture: the sampler never began a snapshot'; continue; }
+    rc=0; grep -qx '\[0\]' "$T/ops" || rc=$?
+    case "$rc" in
+      0) fail_ "a sampler sent TERM at its $case under an integer s called kill 0: [$(tr '\n' ' ' < "$T/ops")]" ;;
+      1) ;;
+      *) fail_ "fixture: the record of the kill targets could not be read (grep status $rc)" ;;
+    esac
+  done
+}
+
+t_cli_refuses_a_readonly_s() {
+  # #98: the sampler declares `s`, and bash refuses a local over a readonly global, which would
+  # leave its trap the caller's value. A CLI whose `s` a BASH_ENV file made readonly refuses the
+  # run before the plan runs. Started in a process group of its own, so that a `kill 0` the
+  # refusal failed to prevent reaches nothing of the suite's.
+  mk_toy "$T/toy"; rm -f "$T/ran"
+  local qt cli rc; printf -v qt '%q' "$T"
+  cat > "$T/toy/plan-ro.sh" <<EOF
+: > $qt/ran
+prepare() { shmutant_copy_tree "\$SHMUTANT_PLAN_DIR" "\$1"; }
+run() { bash "\$1/test.sh"; }
+shmutant_target lib.sh
+shmutant_mut 'a' '\$1 + \$2' '\$1 - \$2' 'add-works'
+EOF
+  printf 'declare -i s=0; readonly s\n' > "$T/env.sh"
+  set -m
+  BASH_ENV="$T/env.sh" bash "$SHMUTANT" run "$T/toy/plan-ro.sh" --no-baseline --workdir "$T/wd" > "$T/o" 2>"$T/e" & cli=$!
+  set +m
+  wait "$cli"; rc=$?
+  rc_is "$rc" 2 "a CLI whose s is readonly [$(head -n 2 "$T/e" | tr '\n' ';' | cut -c1-300)]"
+  has "$(cat "$T/e")" 's is readonly' 'the refusal names the name'
+  [ ! -e "$T/ran" ] || fail_ 'the plan ran before the refusal'
 }
 
 t_cli_samples_under_a_bash_env_nameref_on_s() {
   # #98: a CLI run under a BASH_ENV file that makes `s` a nameref to SHMUTANT_CLI_CHILD still
-  # samples. prepare's helper starts a sleep in a session of its own and stays until the CLI's
-  # sampler has started a sleep, and then another, so a snapshot began and ended while it lived;
-  # then it goes, and the sleep is no descendant of the plan when the plan leaves. Only the
+  # samples. prepare's helper starts a sleep in a process group of its own and stays until the
+  # CLI's sampler has started a sleep, and then another, so a snapshot began and ended while it
+  # lived; then it goes, and the sleep is no descendant of the plan when the plan leaves. Only the
   # sampler can have named it, and the run ends it.
-  if ! command -v setsid > /dev/null 2>&1 && ! command -v perl > /dev/null 2>&1; then
-    echo "note: $_unit: neither setsid nor perl here; a new session cannot be made"; return
-  fi
-  mk_toy "$T/toy"; rm -f "$T/cli" "$T/left" "$T/seen"
+  mk_toy "$T/toy"; rm -f "$T/cli" "$T/left" "$T/left.pid" "$T/seen"
   cat > "$T/inter.sh" <<'EOF'
-# inter.sh <cli-pid-file> <helper-pid-file> <outcome-file>
-i=0; until [ -s "$1" ]; do i=$((i + 1)); [ "$i" -lt 100 ] || exit 1; sleep 0.1; done
-cli="$(cat "$1")"
-if command -v setsid > /dev/null 2>&1; then setsid sleep 300 < /dev/null > /dev/null 2>&1 &
-else perl -e 'use POSIX; POSIX::setsid(); exec "sleep", "300"' < /dev/null > /dev/null 2>&1 & fi
-echo $! > "$2"
+# inter.sh <shmutant.sh> <cli-pid-file> <helper-file> <outcome-file> — <helper-file> gets
+# `pid identity` of the sleep, <outcome-file> one word: sampled, or why not.
+. "$1" || { echo unloadable > "$4"; exit 1; }
+i=0; until [ -s "$2" ]; do i=$((i + 1)); [ "$i" -lt 100 ] || { echo no-cli > "$4"; exit 1; }; sleep 0.1; done
+cli="$(< "$2")"
+case "$cli" in ''|*[!0-9]*) echo no-cli > "$4"; exit 1 ;; esac
+# The sleep writes its own pid before it is a sleep; job control gives it a process group of its own.
+set -m
+sh -c 'echo $$ > "$1.tmp" && mv "$1.tmp" "$1" && exec sleep 300' sh "$3.pid" < /dev/null > /dev/null 2>&1 &
+set +m
+i=0; until [ -s "$3.pid" ]; do i=$((i + 1)); [ "$i" -lt 100 ] || { echo no-helper > "$4"; exit 1; }; sleep 0.1; done
+hp="$(< "$3.pid")"
+i=0; until [ "$(SHMUTANT_PS_BOUND=10 _shmutant_ps -o args= -p "$hp" 2>/dev/null)" = 'sleep 300' ]; do
+  i=$((i + 1)); [ "$i" -lt 100 ] || { echo no-helper > "$4"; exit 1; }; sleep 0.1
+done
+g="$(SHMUTANT_PS_BOUND=10 _shmutant_ps -o pgid= -p "$hp")" || { echo unreadable > "$4"; exit 1; }
+[ "$(printf '%s' "$g" | tr -d ' ')" = "$hp" ] || { echo same-group > "$4"; exit 1; }
+id="$(SHMUTANT_PS_BOUND=10 _shmutant_identity "$hp")" && [ -n "$id" ] || { echo no-identity > "$4"; exit 1; }
+printf '%s %s\n' "$hp" "$id" > "$3"
 # The sampler's sleeps: `sleep 0.5` whose parent is a child of the CLI and no ancestor of this shell.
 sleeps() {
-  ps -A -o pid= -o ppid= -o args= | awk -v cli="$cli" -v me="$$" '
+  local table
+  table="$(SHMUTANT_PS_BOUND=10 _shmutant_ps -A -o pid= -o ppid= -o args=)" || return 1
+  printf '%s\n' "$table" | awk -v cli="$cli" -v me="$$" '
     { pp[$1] = $2; a = $0; sub(/^ *[0-9]+ +[0-9]+ +/, "", a); args[$1] = a }
     END { for (p = me; (p in pp) && p > 1; p = pp[p]) anc[p] = 1
           for (p in args) if (args[p] ~ /^([^ ]*\/)?sleep 0\.5$/ && pp[pp[p]] == cli && !(pp[p] in anc)) print p }'
 }
 first=""; i=0
 while [ "$i" -lt 200 ]; do
-  cur="$(sleeps)"
+  cur="$(sleeps)" || { echo unreadable > "$4"; exit 1; }
   if [ -z "$first" ]; then first="$(printf '%s\n' "$cur" | head -n 1)"
-  elif [ -n "$cur" ] && ! printf '%s\n' "$cur" | grep -qx -- "$first"; then echo sampled > "$3"; exit 0; fi
+  elif [ -n "$cur" ] && ! printf '%s\n' "$cur" | grep -qx -- "$first"; then echo sampled > "$4"; exit 0; fi
   i=$((i + 1)); sleep 0.1
 done
-echo unsampled > "$3"
+echo unsampled > "$4"
 EOF
-  local qt cli rc; printf -v qt '%q' "$T"
+  local qt cli rc hp="" hid=""; printf -v qt '%q' "$T"
   cat > "$T/toy/plan-env.sh" <<EOF
-prepare() { bash $qt/inter.sh $qt/cli $qt/left $qt/seen; shmutant_copy_tree "\$SHMUTANT_PLAN_DIR" "\$1"; }
+prepare() { bash $qt/inter.sh $(printf '%q' "$SHMUTANT") $qt/cli $qt/left $qt/seen; shmutant_copy_tree "\$SHMUTANT_PLAN_DIR" "\$1"; }
 run() { bash "\$1/test.sh"; }
 shmutant_target lib.sh
 shmutant_mut 'a' '\$1 + \$2' '\$1 - \$2' 'add-works'
@@ -11134,12 +11180,11 @@ EOF
   BASH_ENV="$T/env.sh" bash "$SHMUTANT" run "$T/toy/plan-env.sh" --no-baseline --workdir "$T/wd" > "$T/o" 2>"$T/e" & cli=$!
   printf '%s\n' "$cli" > "$T/cli.tmp" && mv "$T/cli.tmp" "$T/cli"
   wait "$cli"; rc=$?
+  [ -s "$T/left" ] && read -r hp hid < "$T/left"
   rc_is "$rc" 0 "the CLI under a BASH_ENV nameref on s [$(head -n 2 "$T/e" | tr '\n' ';' | cut -c1-300)]"
-  [ -s "$T/left" ] || { fail_ 'fixture: prepare did not start the helper'; return; }
+  [ -n "$hp" ] && [ -n "$hid" ] || { fail_ "fixture: prepare did not start the helper ($(cat "$T/seen" 2>/dev/null))"; return; }
   eq "$(cat "$T/seen" 2>/dev/null)" sampled "the CLI's sampler cycling while the helper's parent lived"
-  local i=0; while kill -0 "$(cat "$T/left")" 2>/dev/null && [ "$i" -lt 30 ]; do i=$((i + 1)); sleep 0.1; done
-  kill -0 "$(cat "$T/left")" 2>/dev/null && { kill -KILL "$(cat "$T/left")" 2>/dev/null; fail_ 'a helper only the sampler could name outlived the CLI'; }
-  true
+  wait_gone "$hp" "$hid" 30 || { end_tree "$hp" "$hid"; fail_ 'a helper only the sampler could name outlived the CLI'; }
 }
 
 t_unit_snapshot_reads_ancestry_and_identity_together() {
