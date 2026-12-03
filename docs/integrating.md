@@ -323,8 +323,9 @@ by the library before it is assigned, so your variable is neither written nor re
 (the `SHMUTANT_*` globals are the library's own state). The CLI turns the
 option off for its own process, where `BASHOPTS` or a `BASH_ENV` file could have set it, and
 declares the scratch names it assigns there, so an integer or nameref attribute a `BASH_ENV` file
-gave a variable of one of those names does not reach them; it refuses to run (status 2) when that
-file made `s`, the name its sampler keeps its state in, readonly. The two helpers also make the pool's shadow check on entry and refuse (status 1) a
+gave a writable variable of one of those names does not reach them. It refuses to run (status 2)
+when that file made `s`, the name its sampler keeps its state in, readonly; a readonly variable of
+another name the CLI declares is not checked. The two helpers also make the pool's shadow check on entry and refuse (status 1) a
 shell whose function stands in for a builtin they rely on. All three, the pool included,
 refuse first (status 2 for the pool, 1 for the helpers) a shell that made one of the names they
 keep their own state in readonly: bash refuses a local over a readonly global, and the assignment

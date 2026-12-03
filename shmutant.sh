@@ -4264,10 +4264,10 @@ _shmutant_cli_run() {
   ) < /dev/null & SHMUTANT_CLI_CHILD=$!
   builtin set +m
   # Stopped with TERM: the trap ends the sleep in flight, which would otherwise outlive the run. Its
-  # pid is cleared once reaped, so the trap never signals a number that may have been reused since.
-  # `s` is declared before the trap can read it: a BASH_ENV file can give the name an attribute
-  # (a nameref would empty SHMUTANT_CLI_CHILD, an integer would read "" as 0, a `kill 0`), and with
-  # localvar_inherit off the declaration takes none of it.
+  # pid is cleared once reaped, so the trap does not signal a sleep reaped on an earlier pass.
+  # `s` is declared before the trap can read it: a BASH_ENV file can make the name a nameref (which
+  # would empty SHMUTANT_CLI_CHILD) or an integer (which reads "" as 0, a `kill 0`), and with
+  # localvar_inherit off the declaration takes neither attribute.
   ( local s=""; trap 'kill "$s" 2>/dev/null; exit 0' TERM; while kill -0 "$SHMUTANT_CLI_CHILD" 2>/dev/null; do SHMUTANT_PS_BOUND=5 SHMUTANT_PS_UNSETTLES="" _shmutant_snapshot "$SHMUTANT_CLI_CHILD"; command -p sleep 0.5 & s=$!; wait "$s"; s=""; done ) 1>&"$SHMUTANT_CLI_SEEN_W" 2>/dev/null < /dev/null & SHMUTANT_CLI_SAMPLER=$!
   SHMUTANT_CLI_CHILD_ID="$(SHMUTANT_PS_BOUND=10 SHMUTANT_PS_UNSETTLES="" _shmutant_identity "$SHMUTANT_CLI_CHILD" 2>/dev/null)" || SHMUTANT_CLI_CHILD_ID=""
   SHMUTANT_CLI_SPAWNING=0
