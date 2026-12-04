@@ -1,7 +1,7 @@
 <!-- baseline:start -->
 ## Baseline
 
-- Check: `shellcheck --severity=warning -e SC1091 shmutant.sh test/run.sh test/mutants.sh test/adapters/check.sh test/adapters/bats/test/mutants.sh test/adapters/bats/lib/parse.sh test/adapters/shellspec/spec/mutants.sh test/adapters/shellspec/lib/parse.sh scripts/release.sh scripts/bump.sh test/release.sh && bash shmutant.sh checksum | sed 's/$/  shmutant.sh/' | diff - CHECKSUMS && bash test/run.sh && bash test/release.sh`
+- Check: `bash scripts/check.sh`
 - Reviewers: codex, gemini
 - Versions: latest stable
 - Merge: auto
@@ -12,10 +12,10 @@
 
 <!-- One line per lesson, twenty at most. "Review:" lines are for the reviewers. -->
 - Owner decisions are numbered D<n> in `docs/decisions.md` and cited by number in the code; a change that settles or reverses one adds an entry there.
-- Run `bash test/run.sh` as its own bare command: only that exact command is excluded from the sandbox (D3), so the Check line's steps are run one at a time.
+- Run the check, and the suite on its own, with the sandbox lifted: the suite reads the process table through the setuid `/bin/ps`, which the sandbox refuses, and only a bare `bash test/run.sh` is excluded from it (D3).
 - Every edit to `shmutant.sh` regenerates `CHECKSUMS` in the same commit, and every changed unit gets a row in `test/mutants.sh` whose literal occurs in the source exactly once.
 - A test waits on a recorded process or event, never on a fixed sleep.
-- Review: an entry point sourced into a caller shell must leave the caller's options, traps, variables and namerefs as it found them on every path out, errexit and a shadowed builtin included; test each with the option or shadow turned on.
+- Review: an entry point sourced into a caller shell gives the same result under every caller setting that changes a construct it uses (nocasematch, noclobber, CDPATH, IFS, `set -e`/`-u`, extglob, aliases), and leaves the caller's options, traps and variables, namerefs included, as it found them on every path out, errexit and a shadowed builtin included; test each with the setting turned on, asserting both.
 - Review: a file rewritten through a temporary keeps the original's mode bits, final newline and symlink status.
 - Review: a path built as <root>/<caller path> is resolved physically and must stay under <root>; test with `..`, an absolute symlink and a symlinked parent.
 - Review: every `rm -rf` reaches only paths this run created; a caller-supplied path overlapping the removal is refused.

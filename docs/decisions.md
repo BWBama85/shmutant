@@ -294,7 +294,7 @@
 - date:      2026-12-04
 - category:  project-delta
 - unknown:   baseline v4 reads one marked block in `AGENTS.md` and nothing else; `agents.toml`, `.ai-dev-baseline/patterns.md` and this file's old home are v3 leftovers.
-- decision:  the `[gates]` commands become the block's `Check:` line, with `scripts/bump.sh` added to shellcheck as CI already has it. Reviewers are codex and gemini, never the model that wrote the change (supersedes D6's placement); v4 has no round limit (supersedes D1). The promoted checklist of the pattern ledger becomes the block's `Review:` lessons, condensed to one line each. This log moves to `docs/decisions.md`, since the code cites its entries by number.
-- placement: AGENTS.md, CLAUDE.md (`@AGENTS.md`), docs/decisions.md; test/run.sh (two comments naming this file)
+- decision:  the `[gates]` commands become `scripts/check.sh`, the block's `Check:` line: one command, which carries each step's status to its exit (the checksum step included) and is run with the sandbox lifted, as D3 requires of the suite. Its shellcheck list is CI's, with `scripts/bump.sh` and the new script; CI lints the script too. `.claude/settings.json` is left as it is: excluding `bash scripts/check.sh` from the sandbox as well would be the owner's call, as D3's entry was. Reviewers are codex and gemini, never the model that wrote the change (supersedes D6's placement); v4 has no round limit (supersedes D1). The promoted checklist of the pattern ledger becomes the block's `Review:` lessons, condensed to one line each. This log moves to `docs/decisions.md`, since the code cites its entries by number.
+- placement: AGENTS.md, CLAUDE.md (`@AGENTS.md`), docs/decisions.md, scripts/check.sh, .github/workflows/ci.yml (shellcheck list); test/run.sh (two comments naming this file)
 - reason:    adoption of baseline v4 (`/adopt`).
 - baseline-issue: n/a
