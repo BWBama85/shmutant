@@ -289,3 +289,12 @@
 - placement: shmutant.sh (`_shmutant_cli_run`), CHECKSUMS; test/run.sh (`cli_sampler_src`, `t_cli_sampler_samples_under_a_nameref_on_s`, `t_cli_sampler_sends_no_kill_0_under_an_integer_s`, `t_cli_refuses_a_readonly_s`, `t_cli_samples_under_a_bash_env_nameref_on_s`, and the extractor of `t_cli_sampler_never_signals_a_reaped_sleep`); test/mutants.sh (three rows); docs/integrating.md
 - reason:    the end-to-end unit holds its helper's parent until, after the helper started, it has seen the sampler's sleep change from one it observed to another, so a snapshot began and ended in between, while the helper was the plan's descendant; then the parent goes, and the plan's leave snapshot cannot name the helper. That replaces a fixed delay, which the project treats as a coin flip. The integer unit has the sampler send itself TERM, once from its snapshot and once from its trap's installation, so the order of the declaration and the trap has a deterministic witness. Not changed: two windows of the sampler's loop older than #98, a TERM between the sleep's start and `s=$!` (the sleep, asked for half a second, outlives the run) and one between `wait` returning and `s=""` (the trap signals a pid reaped a moment before); the source's comment promises only that a sleep reaped on an earlier pass is not signalled. The names the file assigns while it is sourced are also left.
 - baseline-issue: n/a
+
+## D30 — the project runs on baseline v4: its block in AGENTS.md replaces agents.toml and the pattern ledger
+- date:      2026-12-04
+- category:  project-delta
+- unknown:   baseline v4 reads one marked block in `AGENTS.md` and nothing else; `agents.toml`, `.ai-dev-baseline/patterns.md` and this file's old home are v3 leftovers.
+- decision:  the `[gates]` commands become the block's `Check:` line, with `scripts/bump.sh` added to shellcheck as CI already has it. Reviewers are codex and gemini, never the model that wrote the change (supersedes D6's placement); v4 has no round limit (supersedes D1). The promoted checklist of the pattern ledger becomes the block's `Review:` lessons, condensed to one line each. This log moves to `docs/decisions.md`, since the code cites its entries by number.
+- placement: AGENTS.md, CLAUDE.md (`@AGENTS.md`), docs/decisions.md; test/run.sh (two comments naming this file)
+- reason:    adoption of baseline v4 (`/adopt`).
+- baseline-issue: n/a

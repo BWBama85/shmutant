@@ -12288,7 +12288,7 @@ main() {
     # The sampler leads a process group of its own (job control, for this spawn only), as the unit
     # does: the suite's group then holds only the suite and what it runs itself, and a sampler
     # something stopped can neither hang it up nor be frozen with it (D8 and D10 in
-    # .ai-dev-baseline/decisions.md). It keeps only its own descriptors: the record's write end as
+    # docs/decisions.md). It keeps only its own descriptors: the record's write end as
     # its output, its channel, and its hold and status channels' ends.
     set -m
     sampler_job "$pfd" "$hr" "$tw" >&"$sw" 2>/dev/null < /dev/null \
@@ -12298,7 +12298,7 @@ main() {
     signals_release
     # The unit runs in a process group of its own (job control, for this spawn only): nothing it leaves
     # behind shares the suite's group, which the sweep's freeze could otherwise hang up (D8 in
-    # .ai-dev-baseline/decisions.md). Stdin from /dev/null: a background group reading the terminal
+    # docs/decisions.md). Stdin from /dev/null: a background group reading the terminal
     # would be stopped. A signal sent to the suite reaches the unit through suite_signalled. The
     # wrapper leading the group ignores INT, TERM and HUP, so it ends exactly when the unit does; its
     # own stderr goes nowhere (bash would print each signalled unit's source there), the unit's to
