@@ -5254,11 +5254,12 @@ t_runner_cleanup_hangup_stays_out_of_its_callers_group() {
   }
   command -p mkfifo "$T/hold" || { fail_ 'fixture: no FIFO'; trap - HUP; return; }
   exec {hw}<>"$T/hold"
-  sleep 60 > /dev/null 2>&1 & sib=$!
+  # Beside this shell, in its group, a process that lives until it is ended or the FIFO released.
+  command -p cat "$T/hold" > /dev/null 2>&1 & sib=$!
   sibid="$(_shmutant_identity "$sib" 2>/dev/null)"
   if run_started "$T/run" holding_cleanup; then
-    # The callback returns, and the runner ends what it may have left.
-    kill -KILL "${RUN_KID%%:*}" 2>/dev/null
+    # The callback returns, and the runner ends what it may have left. Its sleep by number and start.
+    _shmutant_kill_tree KILL "" "$RUN_KID"
     if ! wait_for "$T/held"; then fail_ "fixture: the runner's cleanup started no subshell"
     else
       read -r psub sub job < "$T/held"
