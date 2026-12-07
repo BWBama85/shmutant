@@ -5235,13 +5235,16 @@ t_runner_cleanup_hangup_stays_out_of_its_callers_group() {
   # three pids only once the job is started; the job reads a FIFO this shell holds open, so it ends
   # only when it is ended): it is in the caller's group, and when it is stopped with its job and the
   # runner is then killed, neither this shell (the run's caller) nor a process in its group is hung up.
-  local sib sibid hup="" psub sub job grp p hw
+  local sib sibid hup="" psub sub job grp p hw gw
   local -a held_pairs=()
   # A caller's shell is hung up here only when the runner leaks, which a mutation row does on
   # purpose: the suite's own diagnostics directory gets no snapshot of that.
   local SUITE_DIAG_DIR=""
   trap 'hup=1' HUP
   holding_cleanup() {
+    # The callback's `sleep 300` waits for a token instead, so it returns when this shell says, and no
+    # number is signalled to end it.
+    sleep() { if [ "${1:-}" = 300 ]; then IFS= read -r _ < "$T/go"; else command sleep "$@"; fi; }
     eval "$(declare -f _shmutant_kill_tree_twice | sed '1s/^_shmutant_kill_tree_twice /_kill_tree_twice_real /')"
     _shmutant_kill_tree_twice() {
       # The runner's alone (the watchdog's own freeze is not this one), in a subshell, as the
@@ -5252,14 +5255,14 @@ t_runner_cleanup_hangup_stays_out_of_its_callers_group() {
       _kill_tree_twice_real "$@"
     }
   }
-  command -p mkfifo "$T/hold" || { fail_ 'fixture: no FIFO'; trap - HUP; return; }
+  command -p mkfifo "$T/hold" "$T/go" || { fail_ 'fixture: no FIFO'; trap - HUP; return; }
   exec {hw}<>"$T/hold"
   # Beside this shell, in its group, a process that lives until it is ended or the FIFO released.
   command -p cat "$T/hold" > /dev/null 2>&1 & sib=$!
   sibid="$(_shmutant_identity "$sib" 2>/dev/null)"
   if run_started "$T/run" holding_cleanup; then
-    # The callback returns, and the runner ends what it may have left. Its sleep by number and start.
-    _shmutant_kill_tree KILL "" "$RUN_KID"
+    # The callback returns, and the runner ends what it may have left.
+    exec {gw}<>"$T/go"; printf 'go\n' >&"$gw"; exec {gw}>&-
     if ! wait_for "$T/held"; then fail_ "fixture: the runner's cleanup started no subshell"
     else
       read -r psub sub job < "$T/held"
