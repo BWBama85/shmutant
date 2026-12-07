@@ -5236,6 +5236,7 @@ t_runner_cleanup_hangup_stays_out_of_its_callers_group() {
   # with its job and the runner is then killed, neither this shell (the run's caller) nor a process
   # in its group is hung up.
   local sib sibid hup="" psub sub job grp p
+  local -a held_pairs=()
   # A caller's shell is hung up here only when the runner leaks, which a mutation row does on
   # purpose: the suite's own diagnostics directory gets no snapshot of that.
   local SUITE_DIAG_DIR=""
@@ -5259,6 +5260,9 @@ t_runner_cleanup_hangup_stays_out_of_its_callers_group() {
     if ! wait_for "$T/held"; then fail_ "fixture: the runner's cleanup started no subshell"
     else
       read -r psub sub job < "$T/held"
+      # Each with its start, read while it certainly runs: the row has them hung up, and a number
+      # given away since must not be signalled at the end.
+      mapfile -t held_pairs < <(pairs_of "$psub" "$sub" "$job")
       grp="$(pgid_of "$psub")" || grp=""
       [ -n "$grp" ] && [ "$grp" = "$(pgid_of "$BASHPID")" ] \
         || fail_ "a subshell the runner started after its run leads a group of its own (${grp:-unread}), not the caller's"
@@ -5270,7 +5274,7 @@ t_runner_cleanup_hangup_stays_out_of_its_callers_group() {
       [ -n "$(stopped_among "$sub")" ] || wait_gone "$sub" "" 50 || fail_ "fixture: the runner's command substitution was continued and did not end"
       [ -z "$hup" ] || fail_ "a hang-up of the runner's subshell reached the shell that called the run"
       wait_gone "$sib" "$sibid" 1 && fail_ "a hang-up of the runner's subshell reached a process in the caller's group"
-      kill -KILL "$job" "$sub" "$psub" 2>/dev/null
+      [ "${#held_pairs[@]}" -eq 0 ] || _shmutant_kill_tree KILL "" "${held_pairs[@]}"
     fi
     run_ended
   fi
