@@ -2832,6 +2832,10 @@ shmutant_mut 'the watchdog carries the process group its runner read' \
   '        builtin set -o monitor && builtin set +o monitor' \
   '        :' \
   't_watchdog_hangup_stays_in_its_own_group'
+shmutant_mut 'the runner keeps job control on after its run'"'"'s two jobs' \
+  '    builtin set +o monitor' \
+  '    :' \
+  't_runner_cleanup_hangup_stays_out_of_its_callers_group'
 shmutant_mut 'a watchdog cancelled before its first poll signals what its caller named' \
   '  local budget d dog dog_self done_first elapsed last leftovers orphaned p pid rc rootid rrc runner runner_gap runnerid s seen_ck tampered tnow victims' \
   '  :' \

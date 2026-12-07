@@ -2239,6 +2239,14 @@ _shmutant_run_bounded() {
       ) < /dev/null > /dev/null 2>&1 &
       dog=$!
     }
+    # Job control off again, now that the run's two jobs lead groups of their own (#119). This shell is
+    # in the caller's group, and that is the group bash has recorded for it; with job control on, a
+    # subshell or job it starts from here on (the subshell _shmutant_kill_tree_twice freezes in, after
+    # the run) would lead a group of its own with the caller's group recorded. Stopped from outside
+    # while a command substitution of it holds a job, and orphaned when this shell is killed, that
+    # group is hung up by the kernel, and the substitution sends the hang-up on to the caller's group
+    # (D15's path). Left in this shell's group, it is not orphaned while the caller is there.
+    builtin set +o monitor
     printf 'go\n' >&"$go"
     if [ -n "$dog" ]; then
       # Whichever ends first. A watchdog that ends before the leader has fired and failed to
