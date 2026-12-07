@@ -5224,6 +5224,62 @@ t_watchdog_hangup_stays_in_its_own_group() {
 }
 
 # shellcheck disable=SC2034
+t_runner_cleanup_hangup_stays_out_of_its_callers_group() {
+  # #119: what the runner starts after its run (the subshell _shmutant_kill_tree_twice runs the freeze
+  # of what the run left in) starts in the runner's group, the caller's, and leads no group of its
+  # own: one that did, started under job control, would carry the caller's group as the one bash
+  # recorded for its jobs. Stopped from outside while a command substitution of it holds a job, as a
+  # freeze of the run's tree does, and orphaned by the runner's KILL, such a group is hung up by the
+  # kernel, and the substitution sends the hang-up on to the caller's group. Witnessed by a subshell
+  # of the runner's cleanup that holds a job in a command substitution (a stand-in, which writes the
+  # three pids only once the job is started): it is in the caller's group, and when it is stopped
+  # with its job and the runner is then killed, neither this shell (the run's caller) nor a process
+  # in its group is hung up.
+  local sib sibid hup="" psub sub job grp p
+  # A caller's shell is hung up here only when the runner leaks, which a mutation row does on
+  # purpose: the suite's own diagnostics directory gets no snapshot of that.
+  local SUITE_DIAG_DIR=""
+  trap 'hup=1' HUP
+  holding_cleanup() {
+    eval "$(declare -f _shmutant_kill_tree_twice | sed '1s/^_shmutant_kill_tree_twice /_kill_tree_twice_real /')"
+    _shmutant_kill_tree_twice() {
+      # The runner's alone (the watchdog's own freeze is not this one), in a subshell, as the
+      # freeze's own work is.
+      if [ "$BASHPID" = "${runner:-}" ] && [ ! -e "$T/held" ]; then
+        ( p="$BASHPID"; held_out="$(sleep 30 > /dev/null 2>&1 & builtin printf '%s %s %s\n' "$p" "$BASHPID" "$!" > "$T/held.part" && mv -f -- "$T/held.part" "$T/held"; wait)" )
+      fi
+      _kill_tree_twice_real "$@"
+    }
+  }
+  sleep 60 > /dev/null 2>&1 & sib=$!
+  sibid="$(_shmutant_identity "$sib" 2>/dev/null)"
+  if run_started "$T/run" holding_cleanup; then
+    # The callback returns, and the runner ends what it may have left.
+    kill -KILL "${RUN_KID%%:*}" 2>/dev/null
+    if ! wait_for "$T/held"; then fail_ "fixture: the runner's cleanup started no subshell"
+    else
+      read -r psub sub job < "$T/held"
+      grp="$(pgid_of "$psub")" || grp=""
+      [ -n "$grp" ] && [ "$grp" = "$(pgid_of "$BASHPID")" ] \
+        || fail_ "a subshell the runner started after its run leads a group of its own (${grp:-unread}), not the caller's"
+      for p in "$psub" "$sub" "$job"; do stop_shown "$p" || fail_ "fixture: $p could not be stopped"; done
+      kill -KILL "$RUN_RUNNER" 2>/dev/null
+      wait_gone "$RUN_RUNNER" "" 50 || fail_ "fixture: the runner outlived its KILL"
+      # A group orphaned with members stopped is hung up and continued as the runner exits: a command
+      # substitution still stopped was not, and one that was ends once it has sent the hang-up on.
+      [ -n "$(stopped_among "$sub")" ] || wait_gone "$sub" "" 50 || fail_ "fixture: the runner's command substitution was continued and did not end"
+      [ -z "$hup" ] || fail_ "a hang-up of the runner's subshell reached the shell that called the run"
+      wait_gone "$sib" "$sibid" 1 && fail_ "a hang-up of the runner's subshell reached a process in the caller's group"
+      kill -KILL "$job" "$sub" "$psub" 2>/dev/null
+    fi
+    run_ended
+  fi
+  # Through its job, which bash signals only while it has not reaped it.
+  _shmutant_ps_end "$sib"; wait "$sib" 2>/dev/null
+  trap - HUP
+}
+
+# shellcheck disable=SC2034
 t_watchdog_gives_up_on_a_read_of_its_runner_that_stalls() {
   # #81: a ps that does not answer about the runner must not hold the watchdog: each read of its look
   # is given up on after a second and is then one that could not be made. So a runner killed while
