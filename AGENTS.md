@@ -1,7 +1,7 @@
 <!-- baseline:start -->
 ## Baseline
 
-- Check: `shellcheck --severity=warning -e SC1091 shmutant.sh test/run.sh test/mutants.sh test/adapters/check.sh test/adapters/bats/test/mutants.sh test/adapters/bats/lib/parse.sh test/adapters/shellspec/spec/mutants.sh test/adapters/shellspec/lib/parse.sh scripts/release.sh scripts/bump.sh test/release.sh && sha256sum -c CHECKSUMS && bash test/run.sh && bash test/release.sh`
+- Check: `shellcheck --severity=warning -e SC1091 shmutant.sh test/run.sh test/mutants.sh test/adapters/check.sh test/adapters/bats/test/mutants.sh test/adapters/bats/lib/parse.sh test/adapters/shellspec/spec/mutants.sh test/adapters/shellspec/lib/parse.sh scripts/release.sh scripts/bump.sh test/release.sh && sha256sum -c CHECKSUMS && bash test/run.sh && PATH="/bin:$PATH" bash test/release.sh`
 - Versions: latest stable
 - Merge: auto
 - PR review: codex
@@ -15,19 +15,19 @@
 - Every edit to `shmutant.sh` regenerates `CHECKSUMS` in the same commit, and every changed unit gets a row in `test/mutants.sh` whose literal occurs in the source exactly once.
 - A test waits on a recorded process or event, never on a fixed sleep.
 - Review: an entry point sourced into a caller shell gives the same result under every caller setting that changes a construct it uses (nocasematch, noclobber, CDPATH, IFS, `set -e`/`-u`, extglob, aliases), and leaves the caller's options, traps and variables, namerefs included, as it found them on every path out, errexit and a shadowed builtin included; test each with the setting turned on, asserting both.
-- Review: a file rewritten through a temporary keeps the original's mode bits, final newline and symlink status.
+- Review: a file rewritten through a temporary keeps the original's mode bits, final newline and symlink status; test with a file that has each non-default property (mode 0444, no final newline, a symlink).
 - Review: a path built as <root>/<caller path> is resolved physically and must stay under <root>; test with `..`, an absolute symlink and a symlinked parent.
-- Review: every `rm -rf` reaches only paths this run created; a caller-supplied path overlapping the removal is refused.
+- Review: every `rm -rf` reaches only paths this run created; a caller-supplied path overlapping the removal is refused; test with a caller file placed inside the removal target.
 - Review: every environment variable or option is validated before its first use and exits 2 out of its domain; test 0, empty, non-numeric and out of range.
-- Review: a caller-supplied path is made absolute and physical when received, before any `cd`, `source` or PATH change.
+- Review: a caller-supplied path is made absolute and physical when received, before any `cd`, `source` or PATH change; test with a relative path plus a `cd`, and a bare name plus a decoy on PATH.
 - Review: a timeout's kill is tested against what can outlive the first signal: a TERM-ignoring child, a descendant in its own group or session, a cancelled watchdog.
-- Review: every function that creates something it must remove routes each return, exit and trap path through one finish helper.
-- Review: a result read from a directory is proven written by this run; a failed removal or recreation aborts, never warns.
-- Review: a file written under a directory the code does not own is a `mktemp` file, never a fixed name.
+- Review: every function that creates something it must remove routes each return, exit and trap path through one finish helper; test each early exit by asserting the artifact is gone.
+- Review: a result read from a directory is proven written by this run; a failed removal or recreation aborts, never warns; test with a planted stale result the run must not report, and one it cannot delete.
+- Review: a file written under a directory the code does not own is a `mktemp` file, never a fixed name; test with a symlink planted at the fixed name, asserting its target is untouched.
 - Review: every line of a contract header has a unit that fails if the code did the nearest plausible other thing.
 - Review: a setting with two surfaces (flag and environment, caller and callback) is tested through each surface separately.
 - Review: a documented command that runs the tool carries its exit status to its consumer; no `|` or `&&` that loses it.
-- Review: a command whose failure leaves a promise unkept has its status reach the return; a `2>/dev/null` with no `|| rc=1` beside it is the defect.
+- Review: a command whose failure leaves a promise unkept has its status reach the return; a `2>/dev/null` with no `|| rc=1` beside it is the defect; test by making it fail (a read-only target, a closed descriptor) and asserting the caller reports it.
 - Review: a value from two clock readings says what a clock step between them does, and is tested with a frozen, a forward and a backward clock.
-- Review: a presence check compares whole values or fully anchored tokens; check-then-act state is published before acting, or the act fails closed when re-entered.
+- Review: a presence check compares whole values or fully anchored tokens, tested with a longer value that begins with the required one (`x.sig`) and one element holding two; check-then-act state is published before acting, or the act fails closed when re-entered, tested by injecting the interrupt between the check and the act.
 <!-- baseline:end -->
