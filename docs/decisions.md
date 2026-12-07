@@ -290,6 +290,14 @@
 - reason:    the end-to-end unit holds its helper's parent until, after the helper started, it has seen the sampler's sleep change from one it observed to another, so a snapshot began and ended in between, while the helper was the plan's descendant; then the parent goes, and the plan's leave snapshot cannot name the helper. That replaces a fixed delay, which the project treats as a coin flip. The integer unit has the sampler send itself TERM, once from its snapshot and once from its trap's installation, so the order of the declaration and the trap has a deterministic witness. Not changed: two windows of the sampler's loop older than #98, a TERM between the sleep's start and `s=$!` (the sleep, asked for half a second, outlives the run) and one between `wait` returning and `s=""` (the trap signals a pid reaped a moment before); the source's comment promises only that a sleep reaped on an earlier pass is not signalled. The names the file assigns while it is sourced are also left.
 - baseline-issue: n/a
 
+## D30 — the project runs on baseline v4: its block in AGENTS.md replaces agents.toml and the pattern ledger
+- date:      2026-12-04
+- category:  project-delta
+- unknown:   baseline v4 reads one marked block in `AGENTS.md` and nothing else; `agents.toml`, `.ai-dev-baseline/patterns.md` and this file's old home are v3 leftovers.
+- decision:  the `[gates]` commands become the block's `Check:` line, each step the command CI runs for it (shellcheck with CI's file list, which adds `scripts/bump.sh`; `sha256sum -c CHECKSUMS`, CI's checksum job; the suite; the release test), joined by `&&`. As under v3 (D3), the line as a whole is not what the sandbox excludes: it is run with the sandbox lifted. Whether to exclude it as well is the owner's call, as D3's entry was. Who reviews is not part of the block: it is the owner's setting for the project on their machine (`git config baseline.reviewers`), and Codex without one, never the model that wrote the change (supersedes D6's placement); v4 has no round limit (supersedes D1). The promoted checklist of the pattern ledger becomes the block's `Review:` lessons, condensed to one line each. This log moves to `docs/decisions.md`, since the code cites its entries by number.
+- placement: AGENTS.md, CLAUDE.md (`@AGENTS.md`), docs/decisions.md; test/run.sh (two comments naming this file)
+- reason:    adoption of baseline v4 (`/adopt`).
+
 ## D31 — a run's runner turns job control off once its two jobs are started (amends D15)
 - date:      2026-12-07
 - category:  project-delta
