@@ -297,4 +297,18 @@
 - decision:  the `[gates]` commands become the block's `Check:` line, each step the command CI runs for it (shellcheck with CI's file list, which adds `scripts/bump.sh`; `sha256sum -c CHECKSUMS`, CI's checksum job; the suite; the release test), joined by `&&`. As under v3 (D3), the line as a whole is not what the sandbox excludes: it is run with the sandbox lifted. Whether to exclude it as well is the owner's call, as D3's entry was. Who reviews is not part of the block: it is the owner's setting for the project on their machine (`git config baseline.reviewers`), and Codex without one, never the model that wrote the change (supersedes D6's placement); v4 has no round limit (supersedes D1). The promoted checklist of the pattern ledger becomes the block's `Review:` lessons, condensed to one line each. This log moves to `docs/decisions.md`, since the code cites its entries by number.
 - placement: AGENTS.md, CLAUDE.md (`@AGENTS.md`), docs/decisions.md; test/run.sh (two comments naming this file)
 - reason:    adoption of baseline v4 (`/adopt`).
+
+## D31 — a run's runner turns job control off once its two jobs are started (amends D15)
+- date:      2026-12-07
+- category:  project-delta
+- unknown:   #119: `linux-mutants` failed on `main` (runs 46962983716, 47068470214) and on PR #118 (run 47773520502). Each time the baseline or a row of `t_watchdog_tells_a_clock_step_from_another_process_at_its_runners_number` was scored `aborted`, the unit's shell ended with status 129.
+- decision:  `_shmutant_run_bounded`'s runner runs `builtin set +o monitor` once the wrapper and the watchdog are started. Its later subshells and jobs (`_shmutant_kill_tree_twice` freezes in a subshell after the run) then start in its own group, the caller's, and lead none of their own. A new unit, `t_runner_cleanup_hangup_stays_out_of_its_callers_group`, and one row witness it. (D30 is kept for the baseline v4 adoption, PR #118, which lands after this.)
+- placement: shmutant.sh (`_shmutant_run_bounded`'s runner), CHECKSUMS; test/run.sh; test/mutants.sh (one row); docs/integrating.md (`SHMUTANT_TIMEOUT`)
+- reason:    D15's path in one more shell. The runner keeps `set -m` from starting its two jobs, so the subshell of its cleanup's freeze led a process group of its own, while the group bash had recorded for it was the runner's, which is the caller's. Diagnostic run 47784196254 hung the unit up in about a third of runs under CPU load, on `ubuntu-26.04` and `ubuntu-24.04` alike. Under strace the sequence was:
+  - the unit's `run_ended` froze the run's tree while the runner was in that freeze;
+  - it stopped the subshell (`setpgid(296610, 296610)`) and a command substitution of the subshell holding a job;
+  - it killed the runner, after which the kernel hung up the orphaned, stopped group (`SI_KERNEL`);
+  - the command substitution sent the hang-up on to the unit's group (`kill(-285590, SIGHUP)`).
+
+  The unit reproduces this on macOS with no launchd session: a stand-in holds that subshell, stops it and kills the runner, and the caller's shell and a process in its group are hung up. With job control off they are not, and the subshell is in the caller's group.
 - baseline-issue: n/a
