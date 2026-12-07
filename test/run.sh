@@ -5261,8 +5261,9 @@ t_runner_cleanup_hangup_stays_out_of_its_callers_group() {
   command -p cat "$T/hold" > /dev/null 2>&1 & sib=$!
   sibid="$(_shmutant_identity "$sib" 2>/dev/null)"
   if run_started "$T/run" holding_cleanup; then
-    # The callback returns, and the runner ends what it may have left.
-    exec {gw}<>"$T/go"; printf 'go\n' >&"$gw"; exec {gw}>&-
+    # The callback returns, and the runner ends what it may have left. The token's FIFO stays open
+    # until the end: closed before the callback opened it, it would take the token with it.
+    exec {gw}<>"$T/go"; printf 'go\n' >&"$gw"
     if ! wait_for "$T/held"; then fail_ "fixture: the runner's cleanup started no subshell"
     else
       read -r psub sub job < "$T/held"
@@ -5292,6 +5293,7 @@ t_runner_cleanup_hangup_stays_out_of_its_callers_group() {
     [ "${#held_pairs[@]}" -eq 0 ] || _shmutant_kill_tree KILL "" "${held_pairs[@]}"
   fi
   exec {hw}>&-
+  [ -z "${gw:-}" ] || exec {gw}>&-
   # Through its job, which bash signals only while it has not reaped it.
   _shmutant_ps_end "$sib"; wait "$sib" 2>/dev/null
   trap - HUP
