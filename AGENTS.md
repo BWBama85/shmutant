@@ -1,7 +1,7 @@
 <!-- baseline:start -->
 ## Baseline
 
-- Check: `shellcheck --severity=warning -e SC1091 shmutant.sh test/run.sh test/mutants.sh test/adapters/check.sh test/adapters/bats/test/mutants.sh test/adapters/bats/lib/parse.sh test/adapters/shellspec/spec/mutants.sh test/adapters/shellspec/lib/parse.sh scripts/release.sh scripts/bump.sh test/release.sh && sha256sum -c CHECKSUMS && bash test/run.sh && PATH="/bin:$PATH" bash test/release.sh`
+- Check: `shellcheck --severity=warning -e SC1091 shmutant.sh test/run.sh test/mutants.sh test/adapters/check.sh test/adapters/bats/test/mutants.sh test/adapters/bats/lib/parse.sh test/adapters/shellspec/spec/mutants.sh test/adapters/shellspec/lib/parse.sh scripts/release.sh scripts/bump.sh test/release.sh && d="$(bash shmutant.sh checksum)" && printf '%s  shmutant.sh\n' "$d" | cmp - CHECKSUMS && bash test/run.sh && PATH="/bin:$PATH" bash test/release.sh`
 - Versions: latest stable
 - Merge: auto
 - PR review: codex
