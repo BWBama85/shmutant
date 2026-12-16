@@ -740,7 +740,7 @@ c_reads_a_quoted_version_and_any_case_of_the_repository() {
   rc_is "$rc" 0 "SHMUTANT_VERSION=\"$VER\" and a doc URL in another case"
 }
 
-c_cut_tags_publishes_verifies_and_hands_off() {
+c_cut_tags_publishes_verifies_and_reports() {
   local main ev lc lu ld
   main="$(git -C "$S/origin.git" rev-parse main)"
   rel "$VER"
@@ -760,7 +760,7 @@ c_cut_tags_publishes_verifies_and_hands_off() {
     || fail_ "create, then the URL, then the assets: event lines [$lc] [$lu] [$ld]"
   has "$out" "verified: $URL has the SHA-256 CHECKSUMS at $TAG gives" "the URL verified"
   has "$out" "verified: the release $TAG carries shmutant.sh and CHECKSUMS as tagged" "the assets verified"
-  eq "$(printf '%s\n' "$out" | sed -n '$p')" "release: next: baseline release roll --version $TAG" "the last line hands off"
+  eq "$(printf '%s\n' "$out" | sed -n '$p')" "release: released shmutant $VER: https://github.com/$SLUG/releases/tag/$TAG" "the last line names the release"
   rel --verify "$VER"
   rc_is "$rc" 0 "--verify on the published release"
   rel "$VER"
@@ -774,7 +774,7 @@ c_verify_fails_loudly_on_a_mismatched_download() {
   rc_is "$rc" 1 "the raw URL serves other bytes"
   has "$err" "VERIFY FAILED: $URL has SHA-256" "the mismatch is named"
   has "$err" "is published but does not verify" "the verdict"
-  hasnt "$out" "baseline release roll" "no hand-off"
+  hasnt "$out" "released shmutant" "not reported as released"
 }
 
 c_verify_fails_on_a_mismatched_or_missing_asset() {
@@ -783,7 +783,7 @@ c_verify_fails_on_a_mismatched_or_missing_asset() {
   rel "$VER"
   rc_is "$rc" 1 "the release's shmutant.sh differs"
   has "$err" "VERIFY FAILED: the release's shmutant.sh has SHA-256" "the mismatch is named"
-  hasnt "$out" "baseline release roll" "no hand-off"
+  hasnt "$out" "released shmutant" "not reported as released"
   fixture "${_case}_checksums"
   echo CHECKSUMS > "$S/asset.tamper"
   rel "$VER"
@@ -1686,7 +1686,7 @@ c_a_report_lost_after_the_tag_says_the_release_is_out() {
     fixture "${_case}_$pipe"
     relb "$pipe" "pushed $TAG" "$VER"
     rc_is "$rc" 2 "stdout lost once the tag is pushed, SIGPIPE $pipe"
-    has "$err" "could not be written to stdout: the release $TAG is published and verifies; next: baseline release roll --version $TAG" "says what was done"
+    has "$err" "could not be written to stdout: the release $TAG is published and verifies" "says what was done"
     has "$(events)" "gh release create" "the release was published"
     hasnt "$err" "VERIFY FAILED" "and is not called a verify failure"
   done

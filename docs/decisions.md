@@ -312,3 +312,12 @@
 
   The unit reproduces this on macOS with no launchd session: a stand-in holds that subshell, stops it and kills the runner, and the caller's shell and a process in its group are hung up. With job control off they are not, and the subshell is in the caller's group.
 - baseline-issue: n/a
+
+## D32 — a release ends on its own report, and the owner's request for it is the go-ahead (amends D5)
+- date:      2026-12-15
+- category:  project-delta
+- unknown:   on a baseline v4 machine `baseline` has no `release` command, so the cut's last line, `release: next: baseline release roll --version <tag>`, handed the operator a command that does not exist. v4's `/release` follows the file the block's `Release:` line names, takes the owner's request for a release as the go-ahead for the tag, and requires whatever the procedure changes in the repository to pass `/peer-review` before it merges.
+- decision:  the milestone roll is dropped, not replaced: nothing in v4 reads a milestone, and the release's tag, its GitHub release and the changelog are the record of what shipped. A cut's last line on stdout on success is `release: released shmutant <version>: <the release's URL>`, which the driver already printed before the hand-off. The skill no longer asks for a separate go-ahead: the dry run passing for the version on the commit is what the cut waits for. The version bump goes through `/peer-review`, and its pull request through `baseline pr`, and is merged on the commit the reviewers passed. The `/roadmap` and `/cleanup` references are gone with v3.
+- placement: scripts/release.sh (header, the last two report lines); test/release.sh (`c_cut_tags_publishes_verifies_and_reports` and three assertions); .claude/skills/release/SKILL.md
+- reason:    retiring baseline v3 from the project: no project file instructs a v3 command, library, workflow or state file. The open `Next release` milestone on GitHub is left as it is; nothing maintains it now.
+- baseline-issue: n/a
