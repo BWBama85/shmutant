@@ -20,7 +20,8 @@ without any other step from the operator.
 
 0. **Before the version**, as the baseline's `/release` does first: look at the open pull requests
    and merge any that has passed every review and is meant for this release, the way `/implement`
-   step 6 merges, naming any left out; then fetch, and see CI on `main`'s newest commit pass. Red:
+   step 6 merges, naming any left out; then bring the clean local `main` up to origin's
+   (`git switch main`, then `git pull --ff-only origin main`), and see CI on that commit pass. Red:
    stop, since a release is not cut from a red `main`.
 
 1. **The version.** From the root of a clean checkout of `main` at origin's head
