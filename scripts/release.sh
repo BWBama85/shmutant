@@ -6,7 +6,7 @@
 # A cut checks every precondition below and changes nothing unless all of them hold. It then
 # creates the annotated tag vX.Y.Z on the commit it checked, pushes it, publishes the GitHub
 # release with shmutant.sh and CHECKSUMS from that tag attached, and runs --verify. Its last line
-# on stdout on success is `release: released shmutant <version>: <the release's URL>`.
+# on stdout on success is `release: released shmutant <version>: <the release's URL>` (D32).
 #
 # Preconditions, each refused on stderr with its own `release: refused: …` line:
 #   - HEAD is on main, the work tree is clean (untracked files included), and HEAD is the commit

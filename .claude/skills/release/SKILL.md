@@ -18,6 +18,11 @@ without any other step from the operator.
 
 ## Steps
 
+0. **Before the version**, as the baseline's `/release` does first: look at the open pull requests
+   and merge any that has passed every review and is meant for this release, the way `/implement`
+   step 6 merges, naming any left out; then fetch, and see CI on `main`'s newest commit pass. Red:
+   stop, since a release is not cut from a red `main`.
+
 1. **The version.** From the root of a clean checkout of `main` at origin's head
    (`git fetch origin main --tags`, then `git status --short` empty and `git rev-parse HEAD`
    equal to `git rev-parse origin/main`; if not, report the state and stop):
@@ -66,8 +71,7 @@ without any other step from the operator.
      is handled the way `/implement` step 6 says.
    - Merge it pinned to the commit the reviewers passed:
      `gh pr merge <n> --squash --match-head-commit <approved sha>`. Then `git switch main`,
-     `git pull --ff-only`, delete the local branch, and delete the remote one
-     (`git push origin --delete release-v<X.Y.Z>`).
+     `git pull --ff-only`, and delete the local branch.
    - Wait for CI on `main`'s new head, which the driver needs green: find the ci.yml run
      (`gh run list --workflow ci.yml --commit <sha> --json databaseId,status,conclusion`; it can
      take a few seconds to appear) and `gh run watch <id> --exit-status` as a background task. A red
@@ -93,8 +97,9 @@ without any other step from the operator.
    Report that and stop as well.
 
 4. **The cut.** A pushed tag and a published release are public, and this project never moves or
-   deletes one once it is out, so the cut runs only after the dry run in step 3 passed for this
-   version on this commit:
+   deletes one once it is out, so the cut runs only after the dry run in step 3 passed. The cut does
+   not rely on the dry run's commit: it checks every precondition again against `main` as it then
+   is, and tags the commit it checked, which it names:
 
    ```sh
    env -u SHELLOPTS -u BASHOPTS -u BASH_ENV bash scripts/release.sh <X.Y.Z>
