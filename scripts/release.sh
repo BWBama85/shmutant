@@ -5,8 +5,8 @@
 #
 # A cut checks every precondition below and changes nothing unless all of them hold. It then
 # creates the annotated tag vX.Y.Z on the commit it checked, pushes it, publishes the GitHub
-# release with shmutant.sh and CHECKSUMS from that tag attached, runs --verify, and prints the
-# milestone command the operator runs next.
+# release with shmutant.sh and CHECKSUMS from that tag attached, and runs --verify. Its last line
+# on stdout on success is `release: released shmutant <version>: <the release's URL>`.
 #
 # Preconditions, each refused on stderr with its own `release: refused: …` line:
 #   - HEAD is on main, the work tree is clean (untracked files included), and HEAD is the commit
@@ -738,9 +738,8 @@ done
 say "published the release $tag"
 
 if ! verify "$remote"; then
-  err "the release $tag is published but does not verify: investigate before announcing it or rolling the milestone"
+  err "the release $tag is published but does not verify: investigate before announcing it"
   exit 1
 fi
 say "released shmutant $ver: https://github.com/$slug/releases/tag/$tag"
-say "next: baseline release roll --version $tag"
-reported "the release $tag is published and verifies; next: baseline release roll --version $tag"
+reported "the release $tag is published and verifies"
